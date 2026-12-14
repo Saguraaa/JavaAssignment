@@ -38,10 +38,15 @@ async function test() {
             await shot(file);
             console.log("PASS", file);
         }
+        const created = page.waitForResponse(res => res.request().method() === "POST" &&
+            res.url() === base + "/api/v1/reviews" && res.status() === 202);
         await page.locator("#submit").click();
+        const nextId = (await (await created).json()).taskId;
+        await page.locator("#task-info").filter({hasText:nextId.slice(0, 8)}).waitFor();
+        await page.locator("#task-state").getByText("已完成").waitFor();
         await text("平均值丢失小数部分").waitFor();
         await view("process");
-        await page.waitForSelector(".panel-scroll h2");
+        await text("24 条事件").waitFor();
         await shot("events");
         await view("logs");
         await page.getByText(/threadId=/).first().waitFor();
