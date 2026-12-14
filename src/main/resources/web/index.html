@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#f6f8fc">
+    <title>Java 代码审查工作台</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="core.js" defer></script>
+    <script src="app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">‹›</span><span>Java 代码审查</span></a>
+    <span class="top-divider"></span><span class="top-context">审查工作台</span>
+    <div class="top-actions">
+        <span id="connection" class="connection"><i></i> 正在连接</span>
+        <button id="authorize" class="plain small" type="button" hidden>输入访问密码</button>
+    </div>
+</header>
+<main class="shell">
+    <header class="workspace-head">
+        <div class="workspace-title">
+            <h1>代码审查工作台</h1>
+            <p>在同一处编辑 Java 源码、跟踪专家检查并验证修复。</p>
+        </div>
+        <div class="workspace-actions">
+            <button type="button" class="plain" id="load-example"><span aria-hidden="true">↺</span> 载入示例</button>
+            <button type="button" class="primary" id="submit"><span aria-hidden="true">▶</span> 开始审查</button>
+        </div>
+    </header>
+
+    <div class="taskbar" id="taskbar">
+        <span class="task-state" id="task-state"></span>
+        <span class="task-info" id="task-info"></span>
+        <button type="button" id="refresh-task" class="plain small" hidden>刷新状态</button>
+        <button type="button" id="cancel" class="small danger" hidden>取消任务</button>
+    </div>
+    <div class="notice" id="notice" role="status" hidden></div>
+    <div class="notice warning" id="stale" hidden>
+        <span>源代码或文件角色已更新。报告中的行号仍对应旧快照，重新审查后可验证修复。</span>
+        <button type="button" class="plain small" id="view-snapshot">查看原始快照</button>
+    </div>
+
+    <div class="workbench">
+        <section class="source-panel" aria-label="源代码工作区">
+            <aside class="explorer" id="explorer">
+                <div class="explorer-head">
+                    <button type="button" class="icon tree-toggle" id="toggle-tree" aria-controls="tree" aria-expanded="true" aria-label="折叠文件树" title="切换文件树">⌄</button>
+                    <h2>文件</h2><span class="count" id="file-count"></span>
+                    <div class="file-actions">
+                        <button type="button" class="icon" aria-label="新建 Java 文件" title="新建 Java 文件" id="new-file">＋</button>
+                        <button type="button" class="icon" aria-label="导入 Java 文件" title="导入 Java 文件" id="open-files">↑</button>
+                        <input id="file-input" type="file" accept=".java" multiple hidden>
+                    </div>
+                </div>
+                <div id="tree" class="file-tree"></div>
+                <div class="explorer-foot"><button type="button" id="open-folder" class="plain small">导入目录</button><input id="folder-input" type="file" webkitdirectory multiple hidden></div>
+            </aside>
+            <div class="source">
+                <div class="editor-tabs">
+                    <button type="button" id="editing" class="source-tab active" aria-pressed="true"><span aria-hidden="true">▤</span> 编辑区</button>
+                    <button type="button" id="snapshot" class="source-tab" aria-pressed="false" disabled>提交快照</button>
+                    <button type="button" id="diff-tab" class="source-tab" aria-pressed="false" hidden>修复 Diff</button>
+                </div>
+                <div class="breadcrumb">
+                    <strong class="path" id="active-path"></strong>
+                    <div class="file-meta-actions">
+                        <label id="role-control" class="role-control"><span class="sr-only">文件角色</span>
+                            <select id="role"><option value="TARGET">审查目标</option><option value="CONTEXT">参考文件</option></select>
+                        </label>
+                        <span class="pill" id="readonly-role" hidden></span>
+                        <button type="button" class="icon" id="remove-file" title="移除文件" aria-label="移除当前文件">×</button>
+                    </div>
+                </div>
+                <div id="editor" class="editor">
+                    <div class="gutter" id="gutter" aria-hidden="true"><div id="line-numbers"></div></div>
+                    <div class="code-area">
+                        <div id="code-highlight" class="code-highlight" aria-hidden="true"><div id="code-lines"></div></div>
+                        <textarea spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" id="code" aria-label="Java 源码"></textarea>
+                    </div>
+                </div>
+                <div id="editor-empty" class="editor empty" hidden>新建文件、粘贴代码，或导入 Java 文件。</div>
+                <div id="diff-view" class="diff-view" hidden></div>
+                <div class="editor-foot">
+                    <span id="editor-mode">Java</span><span class="foot-separator"></span><span id="cursor">第 1 行，第 1 列</span>
+                    <span id="encoding">UTF-8</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="review-panel" aria-label="审查结果与执行记录">
+            <nav class="panel-tabs" aria-label="审查视图">
+                <button type="button" class="panel-tab active" aria-pressed="true" data-panel="report"><span aria-hidden="true">▤</span> 审查报告</button>
+                <button type="button" class="panel-tab" aria-pressed="false" data-panel="process"><span aria-hidden="true">⌁</span> 执行过程</button>
+                <button type="button" class="panel-tab" aria-pressed="false" data-panel="logs"><span aria-hidden="true">›_</span> 日志</button>
+            </nav>
+            <div class="panel-scroll" id="panel-content"></div>
+        </section>
+    </div>
+
+    <footer class="bottom">
+        <span><i></i> Java 源码审查</span>
+        <span id="footer-scope">审查目标决定检查范围，参考文件用于取证。</span>
+    </footer>
+</main>
+
+<dialog id="file-dialog">
+    <form id="file-form">
+        <h2>新建 Java 文件</h2>
+        <label for="file-path">相对路径</label>
+        <input id="file-path" type="text" placeholder="src/Example.java" maxlength="512" required>
+        <p id="file-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button type="button" class="plain" id="close-file">取消</button><button type="submit" class="primary">新建</button></div>
+    </form>
+</dialog>
+<dialog id="auth-dialog">
+    <form id="auth-form">
+        <h2>授权此浏览器会话</h2>
+        <label for="password">工作台访问密码</label><input id="password" type="password" autocomplete="current-password" required>
+        <p id="auth-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button type="button" class="plain" id="close-auth">取消</button><button type="submit" class="primary">授权</button></div>
+    </form>
+</dialog>
+<dialog id="apply-dialog">
+    <form id="apply-form">
+        <h2>确认应用修复</h2><p id="apply-summary"></p>
+        <div class="dialog-actions"><button type="button" class="plain" id="close-apply">继续查看</button><button type="submit" class="primary">应用到编辑区</button></div>
+    </form>
+</dialog>
+</body>
+</html>
