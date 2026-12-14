@@ -1,0 +1,15 @@
+/build/
+/target/
+/out/
+/logs/
+/.idea/
+*.iml
+*.class
+*.jar
+*.bundle
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+~$*
