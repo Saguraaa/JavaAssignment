@@ -1,0 +1,86 @@
+package review.client;
+
+import com.google.gson.*;
+import review.api.*;
+
+import java.io.IOException;
+import java.net.*;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.util.UUID;
+
+/** Shared by the IDE and CI. A task credential lives only in the scope of one call. */
+public final class ReviewClient implements AutoCloseable {
+    private final Gson gson = JsonCodec.gson();
+    private final HttpClient http;
+    private final URI reviews;
+    private final Duration timeout;
+
+    public ReviewClient(URI base, Duration timeout) {
+        if (!"http".equalsIgnoreCase(base.getScheme()) || base.getUserInfo() != null
+                || !java.util.Set.of("127.0.0.1", "localhost", "[::1]").contains(base.getHost())) {
+            throw new IllegalArgumentException("The IDE and CI client require a loopback HTTP service");
+        }
+        this.reviews = base.resolve("/api/v1/reviews");
+        this.timeout = timeout;
+        this.http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
+                .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+
+    public static ReviewClient local() {
+        var config = ReviewConfig.fromEnvironment();
+        return new ReviewClient(URI.create("http://127.0.0.1:" + config.network().port()),
+                config.limits().reviewTimeout().plusSeconds(60));
+    }
+
+    public ReviewReport review(ReviewRequest request) throws IOException, InterruptedException {
+        Instant deadline = Instant.now().plus(timeout);
+        var created = send(HttpRequest.newBuilder(reviews).timeout(remaining(deadline))
+                .header("X-Review-Client", "cli").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(request), StandardCharsets.UTF_8)).build(), 202);
+        UUID task = UUID.fromString(required(created, "taskId"));
+        String token = required(created, "accessToken");
+        URI location = URI.create(reviews + "/" + task);
+        for (;;) {
+            var state = send(HttpRequest.newBuilder(location).timeout(remaining(deadline))
+                    .header("Authorization", "Bearer " + token).GET().build(), 200);
+            if (state.has("report") && !state.get("report").isJsonNull()) {
+                ReviewReport result = gson.fromJson(state.get("report"), ReviewReport.class);
+                if (!task.equals(result.taskId())) throw new IOException("Unexpected review task ID");
+                result.validateAgainst(request.snapshot());
+                return result;
+            }
+            switch (required(state, "status")) {
+                case "RUNNING", "QUEUED" -> Thread.sleep(250);
+                default -> throw new IOException("Review ended without a report");
+            }
+        }
+    }
+
+    private static Duration remaining(Instant deadline) throws HttpTimeoutException {
+        Duration left = Duration.between(Instant.now(), deadline);
+        if (left.isNegative() || left.isZero()) throw new HttpTimeoutException("Review timed out");
+        return left;
+    }
+
+    private static String required(JsonObject object, String field) throws IOException {
+        if (!object.has(field) || !object.get(field).isJsonPrimitive()
+                || object.get(field).getAsString().isBlank()) {
+            throw new IOException("Missing response field " + field);
+        }
+        return object.get(field).getAsString();
+    }
+
+    private JsonObject send(HttpRequest request, int expected) throws IOException, InterruptedException {
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (response.statusCode() != expected) {
+            throw new IOException("Review service returned HTTP " + response.statusCode());
+        }
+        return JsonParser.parseString(response.body()).getAsJsonObject();
+    }
+
+    @Override public void close() {
+        http.close();
+    }
+}
