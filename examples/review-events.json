@@ -1,0 +1,106 @@
+[
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 1,
+    "timestamp": "2026-12-14T09:00:00Z",
+    "nodeId": "task",
+    "stage": "TASK",
+    "state": "QUEUED",
+    "summary": "Waiting for a review worker.",
+    "progress": { "queuePosition": 1, "waitedMillis": 0 }
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 2,
+    "timestamp": "2026-12-14T09:00:00.500Z",
+    "nodeId": "task",
+    "stage": "TASK",
+    "state": "STARTED",
+    "summary": "A review worker started."
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 3,
+    "timestamp": "2026-12-14T09:00:01Z",
+    "nodeId": "batch-1",
+    "parentNodeId": "task",
+    "stage": "BATCH",
+    "state": "STARTED",
+    "batchId": "batch-1",
+    "summary": "Reviewing one target file."
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 4,
+    "timestamp": "2026-12-14T09:00:01.100Z",
+    "nodeId": "batch-1:bug",
+    "parentNodeId": "batch-1",
+    "stage": "EXPERT",
+    "state": "STARTED",
+    "batchId": "batch-1",
+    "agent": "BUG",
+    "summary": "BugAgent started."
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 5,
+    "timestamp": "2026-12-14T09:00:01.200Z",
+    "nodeId": "batch-1:bug:tool-1",
+    "parentNodeId": "batch-1:bug",
+    "stage": "TOOL",
+    "state": "STARTED",
+    "batchId": "batch-1",
+    "agent": "BUG",
+    "tool": "READ_SOURCE",
+    "summary": "Reading the reported calculation.",
+    "parameterSummary": "One target file, line 3"
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 6,
+    "timestamp": "2026-12-14T09:00:01.300Z",
+    "nodeId": "batch-1:bug:tool-1",
+    "parentNodeId": "batch-1:bug",
+    "stage": "TOOL",
+    "state": "SUCCEEDED",
+    "batchId": "batch-1",
+    "agent": "BUG",
+    "tool": "READ_SOURCE",
+    "summary": "Read one line of the target.",
+    "resultSummary": "1 line returned"
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 7,
+    "timestamp": "2026-12-14T09:00:02.150Z",
+    "nodeId": "batch-1:bug",
+    "parentNodeId": "batch-1",
+    "stage": "EXPERT",
+    "state": "SUCCEEDED",
+    "batchId": "batch-1",
+    "agent": "BUG",
+    "summary": "BugAgent completed.",
+    "resultSummary": "1 finding, 1 unverified item",
+    "usage": { "inputTokens": 420, "outputTokens": 176 }
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 8,
+    "timestamp": "2026-12-14T09:00:02.300Z",
+    "nodeId": "batch-1",
+    "parentNodeId": "task",
+    "stage": "BATCH",
+    "state": "SUCCEEDED",
+    "batchId": "batch-1",
+    "summary": "The planned expert check completed."
+  },
+  {
+    "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+    "sequence": 9,
+    "timestamp": "2026-12-14T09:00:02.400Z",
+    "nodeId": "task",
+    "stage": "TASK",
+    "state": "SUCCEEDED",
+    "summary": "Review complete."
+  }
+]

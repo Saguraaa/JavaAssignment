@@ -18,7 +18,7 @@ public final class Main {
 
     public static void main(String[] args) {
         if (args.length > 1 || (args.length == 1 && !args[0].equals("--self-check"))) {
-            throw new IllegalArgumentException("Usage: java -jar assignment.jar [--self-check]");
+            throw new IllegalArgumentException("Usage: java -jar java-review.jar [--self-check]");
         }
         ReviewConfig config = ReviewConfig.fromEnvironment(Map.of());
         var request = new ReviewRequest(List.of(new SourceFile("Sample.java", "int count = 0;", null)));

@@ -1,0 +1,15 @@
+{
+  "origin": "WEB",
+  "files": [
+    {
+      "path": "samples/Metrics.java",
+      "role": "TARGET",
+      "content": "class Metrics {\n    static double average(int total, int count) {\n        return total / count;\n    }\n}\n"
+    },
+    {
+      "path": "samples/SampleLimits.java",
+      "role": "CONTEXT",
+      "content": "class SampleLimits {\n    static final int MIN_COUNT = 1;\n}\n"
+    }
+  ]
+}

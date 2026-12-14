@@ -1,0 +1,74 @@
+{
+  "taskId": "58f42c8c-f77d-497e-a692-2eba4b2eac92",
+  "sourceVersion": "8ac5055f41945c396ec0e8a7a0d93721ce092fa1e2c5c42e9900b2e32b65c92e",
+  "executionStatus": "COMPLETED",
+  "quality": "WARN",
+  "gate": {
+    "decision": "ALLOW",
+    "reasons": [
+      {
+        "code": "CONFIRMED_FINDING",
+        "message": "MEDIUM · Integer division loses fractional values",
+        "findingId": "finding-1",
+        "location": { "path": "samples/Metrics.java", "startLine": 3, "endLine": 3 },
+        "agent": "BUG"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "finding-1",
+      "agent": "BUG",
+      "severity": "MEDIUM",
+      "title": "Integer division loses fractional values",
+      "explanation": "Both operands are int, so total divided by count truncates before conversion to double.",
+      "primary": { "path": "samples/Metrics.java", "startLine": 3, "endLine": 3 },
+      "related": [],
+      "recommendation": "Convert the numerator to double before dividing.",
+      "fix": {
+        "status": "VERIFIED",
+        "replacement": {
+          "location": { "path": "samples/Metrics.java", "startLine": 3, "endLine": 3 },
+          "content": "        return (double) total / count;"
+        }
+      },
+      "impact": "GENERAL"
+    }
+  ],
+  "unverified": [
+    {
+      "id": "unverified-1",
+      "agent": "BUG",
+      "location": { "path": "samples/Metrics.java", "startLine": 3, "endLine": 3 },
+      "knownFacts": "The method receives count as an int and divides by it directly. The submitted companion file defines a minimum sample count of one.",
+      "missingEvidence": "Call sites and their count validation are missing.",
+      "suggestedEvidence": "Provide the call sites or the caller contract for count."
+    }
+  ],
+  "checks": [
+    { "batchId": "batch-1", "agent": "BUG", "targetPaths": ["samples/Metrics.java"], "status": "SUCCEEDED" },
+    {
+      "batchId": "batch-1",
+      "agent": "PERFORMANCE",
+      "targetPaths": ["samples/Metrics.java"],
+      "status": "SKIPPED",
+      "reason": "The selected scope has no performance concern."
+    },
+    {
+      "batchId": "batch-1",
+      "agent": "STYLE",
+      "targetPaths": ["samples/Metrics.java"],
+      "status": "SKIPPED",
+      "reason": "Bug review is sufficient for the selected scope."
+    },
+    {
+      "batchId": "batch-1",
+      "agent": "ARCHITECTURE",
+      "targetPaths": ["samples/Metrics.java"],
+      "status": "SKIPPED",
+      "reason": "No architectural concern identified during routing."
+    }
+  ],
+  "degradations": [],
+  "conflicts": []
+}
