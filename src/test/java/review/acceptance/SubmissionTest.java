@@ -20,6 +20,12 @@ public final class SubmissionTest {
         var request = new ReviewRequest(input);
         input.clear();
         var snapshot = request.snapshot();
+        try {
+            json.fromJson(json.toJson(request).replace("CONTEXT", "CONTXT"), ReviewRequest.class);
+            throw new AssertionError("Misspelled reference role silently promoted to TARGET");
+        } catch (com.google.gson.JsonParseException expected) {
+            // Invalid input cannot silently change the review scope.
+        }
         assert json.fromJson(json.toJson(request), ReviewRequest.class).equals(request);
         assert json.fromJson(json.toJson(snapshot), SourceSnapshot.class).equals(snapshot);
         var event = ExecutionEvent.of(UUID.randomUUID(), "worker", "batch-1", ExecutionEvent.Stage.EXPERT,
