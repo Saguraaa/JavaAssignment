@@ -1,0 +1,34 @@
+# IDEA 和 GitHub 接入
+
+## IntelliJ IDEA 当前文件
+
+先按 [运行指南](../README.md) 启动本地服务。确保工具使用同一 `REVIEW_PORT`，默认 8080。保存 UTF-8 的 Java 文件后，在 Settings → Tools → External Tools 添加工具。对照 [JetBrains 输出过滤器说明](https://www.jetbrains.com/help/idea/settings-tools-external-tools.html) 配置。
+
+| 字段 | 值 |
+| --- | --- |
+| Name | Java Review |
+| Program | 本机 JDK 21 的 java.exe 绝对路径 |
+| Arguments | `-Dfile.encoding=UTF-8 -jar "E:\impfile\imp\JAVA\Assignment\build\java-review.jar" ide "$FilePath$"` |
+| Working directory | `$ProjectFileDir$` |
+| Output filters | `$FILE_PATH$:$LINE$:$COLUMN$.*` |
+
+换机器后修改 JAR 路径。启用 Console，在 Tools → External Tools → Java Review 执行。控制台输出绝对路径、行号和列号，列固定为 1。点击位置检查能否跳转。命令行等价测试为 `java -jar build/java-review.jar ide examples/cases/Metrics.java`。服务收到文件名和全文，机器绝对路径保留在本地。IDE 客户端使用独立 Bearer 凭据，浏览器无法凭任务 ID 打开 IDE 任务。
+
+## GitHub PR
+
+[工作流模板](../examples/github/java-review.yml) 供被审仓库的维护者安装。它会把 PR 的 Java 源码和差异提交给配置的模型，并在 PR 写入意见及提交状态。仅在已获授权、允许向模型发送相关源码的仓库中启用。当前项目没有绑定发布仓库。
+
+1. 从审过的固定版本构建可信 JAR，独立发布。将固定版本 HTTPS 下载地址填入仓库变量 `REVIEW_JAR_URL`，将 `(Get-FileHash build/java-review.jar).Hash.ToLowerInvariant()` 填入 `REVIEW_JAR_SHA256`。模板使用公开可下载的发布地址。
+2. 在被审仓库设置变量 `REVIEW_MODEL` 和 Secret `DEEPSEEK_API_KEY`。复制模板到默认分支 `.github/workflows/java-review.yml`。给工作流开放读取内容、写 PR 意见及提交状态的权限，按需将 `java-review` 设为必需状态。建议限制可触发审查的仓库与参与者，避免不受控调用费用。
+3. 工作流按 [GitHub 事件规则](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target) 使用基准分支的定义。Runner 校验下载的 JAR，从中提取受信脚本。Git 裸库只取对象和差异，不检出或执行 PR 内容。脚本按事件提交 SHA 读取合并基点至 PR 头的 Java 变化。新增或修改的文件提交全文，重命名按删除和新增处理，已删除文件没有可审查的目标。必要时在可信调用中反复传入 `--context src/Helper.java` 添加参考文件。
+4. 只有证据能联系到变更且影响为 INTRODUCED 或 WORSENED 的意见进入正式报告。新增行使用 [PR Review 接口](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request) 发布行评，其余进入总结。若 GitHub 以 422 拒绝行定位，脚本尝试将意见合并到总结。发布前再次比较 PR 头。超出提交预算、模型关键检查失败或集成错误都会阻断。没有可审 Java 目标时跳过审查。
+5. 实际验收应在获准的演示仓库提交已知问题，检查状态、行评、历史问题排除，再推修复提交复查。当前只做离线验收，未发布任何意见。
+
+本地仅生成反馈时，在存在两个提交的仓库执行以下命令。需先启动同一台机器上的审查服务。省略 `--publish` 不会向 GitHub 写入数据，结果为当前目录的 `review-feedback.json`。
+
+```text
+python -I <脚本路径>/review_pr.py <base的40位SHA> <head的40位SHA> --jar <路径>/java-review.jar
+java -jar build/java-review.jar review examples/review-request.json build/report.json
+```
+
+第二条是同步 JSON 入口，输出路径必须尚不存在。两种 Java CLI 均只连接回环服务。退出码 0 表示放行或警告放行，1 表示阻断，2 表示客户端输入、通信或运行错误。
