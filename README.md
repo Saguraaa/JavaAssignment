@@ -6,11 +6,13 @@
 
 在项目根目录使用完整 JDK 21。Windows 若有多个 Java 版本，先用 `java -version` 和 `javac -version` 核对。构建不要求 Maven，优先读取本地 Maven 缓存，其次使用 `build/gson-2.13.2.jar`，缺少时从 Maven Central 下载并校验 SHA-256。首次离线构建需要预先准备该依赖。版本、校验值和构建逻辑见 [Build.java](Build.java)。
 
+推荐直接编辑项目根目录的 `.env`。若文件不存在，复制 [.env.example](.env.example) 为 `.env`。在 `DEEPSEEK_API_KEY=` 和 `REVIEW_MODEL=` 后分别填写密钥与模型 ID，用 UTF-8 保存。从项目根目录启动服务，IDEA 运行配置的工作目录也设为项目根目录。
+
+服务只从启动时的工作目录读取 `.env`，只识别上述两项，同名环境变量优先。其余选项（包括 `REVIEW_MODEL_URL`）仍通过系统环境变量设置。修改后重启服务即可。请勿把密钥填写到模板或分享 `.env`。
+
 ```powershell
 java Build.java test
 java -jar build/java-review.jar --self-check
-$env:REVIEW_MODEL = Read-Host '已开通的 DeepSeek 模型 ID'
-$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput
 java -jar build/java-review.jar serve
 ```
 

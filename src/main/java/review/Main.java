@@ -1,5 +1,6 @@
 package review;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,12 +32,13 @@ public final class Main {
             if (args.length != 1 || !args[0].equals("--help")) System.exit(2);
             return;
         }
-        var config = ReviewConfig.fromEnvironment();
-        App app = App.start(System.getenv());
+        var environment = ModelEnvironment.load(Path.of(".env"), System.getenv());
+        var config = ReviewConfig.fromEnvironment(environment);
+        App app = App.start(environment);
         Runtime.getRuntime().addShutdownHook(new Thread(app::close, "review-shutdown"));
         System.out.printf("Java Review: http://%s:%d/%n", config.network().host(), app.port());
-        if (config.model().name() == null || System.getenv().getOrDefault("DEEPSEEK_API_KEY", "").isBlank()) {
-            System.out.println("Model unavailable. Set REVIEW_MODEL and DEEPSEEK_API_KEY before starting the service.");
+        if (config.model().name() == null || environment.getOrDefault("DEEPSEEK_API_KEY", "").isBlank()) {
+            System.out.println("Model unavailable. Set REVIEW_MODEL and DEEPSEEK_API_KEY in .env or the environment, then restart.");
         }
     }
 
