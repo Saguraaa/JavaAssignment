@@ -17,6 +17,7 @@ import java.util.concurrent.CancellationException;
 import java.util.function.IntSupplier;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonSyntaxException;
 
 import review.api.ModelClient;
 import review.api.ModelClient.FailureKind;
@@ -124,13 +125,14 @@ final class ModelSession {
         if (ReviewPrompts.estimate(messages, specs) > inputBudget()) {
             throw new Problem("The model conversation exceeds the configured context budget.", false);
         }
+        List<Message> input = messages;
         for (int attempt = 0; ; attempt++) {
             claim(allowance);
             Node node = events.start(parent, MODEL, parent.batch(), parent.agent(), null,
                     "Calling model.", "Purpose " + purpose + ", attempt " + (attempt + 1));
             Response response = null;
             try {
-                response = model.complete(new ModelClient.Request(purpose, messages, specs, config.limits().outputTokens()),
+                response = model.complete(new ModelClient.Request(purpose, input, specs, config.limits().outputTokens()),
                         modelControl());
                 control.check();
                 T parsed = null;
@@ -174,10 +176,23 @@ final class ModelSession {
                         null, null);
                 throw stopped;
             } catch (RuntimeException malformed) {
-                String reason = response == null ? "The model client failed." : "The model returned an invalid review response.";
-                events.finish(node, FAILED, reason, "Failed to process response", response == null ? null : response.usage());
+                String reason = response == null ? "The model client failed."
+                        : !response.toolCalls().isEmpty() ? "Invalid or oversized tool request."
+                        : malformed instanceof JsonSyntaxException ? "Invalid JSON in the model response."
+                        : malformed instanceof ReviewEvidence.NoUsableItems ? "No review item passed evidence and field validation."
+                        : "The model response did not match the required JSON schema.";
+                events.finish(node, FAILED, reason, FailureKind.RESPONSE.name(), response == null ? null : response.usage());
                 if (attempt >= config.limits().modelRetries()) {
                     throw new Problem(reason, false);
+                }
+                if (response != null && response.toolCalls().isEmpty()) {
+                    var corrected = new ArrayList<>(messages);
+                    corrected.set(0, new Message(Role.SYSTEM, messages.getFirst().content() + "\n" + reason
+                            + " Regenerate one JSON object following the schema. Check required fields, "
+                            + "escaping and exact source quotes at the stated lines."));
+                    if (ReviewPrompts.estimate(corrected, specs) <= inputBudget()) {
+                        input = corrected;
+                    }
                 }
             }
         }
@@ -226,6 +241,13 @@ final class ModelSession {
             control.check();
             String content = result.content();
             String message = content.length() > MAX_TOOL_RESULT_CHARS ? null : toolResult(result.status(), content);
+            if (message != null && result.status() == Status.OK && call.name() == Name.READ_SOURCE) {
+                String numbered = toolResult(result.status(), ReviewPrompts.numbered(content,
+                        call.startLine() == null ? 1 : call.startLine()));
+                if (toolTokens(request, numbered) <= tokenLimit) {
+                    message = numbered;
+                }
+            }
             if (message == null || toolTokens(request, message) > tokenLimit) {
                 events.finish(node, FAILED, "Tool result exceeds its response budget.", Status.UNAVAILABLE.toString(), null);
                 return unavailableResult();

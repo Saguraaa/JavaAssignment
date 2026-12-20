@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
@@ -42,10 +43,31 @@ final class ReviewEvidence {
     record Objection(Agent agent, SourceLocation primary, String issueKey, String recommendation,
                      List<Quote> evidence) { }
 
-    record Output(List<Candidate> findings, List<Concern> concerns, List<Objection> objections) {
+    record Output(List<Candidate> findings, List<Concern> concerns, List<Objection> objections,
+                  int rejectedItems, int rejectedQuotes, int rejectedFixes) {
         static Output empty() {
-            return new Output(List.of(), List.of(), List.of());
+            return new Output(List.of(), List.of(), List.of(), 0, 0, 0);
         }
+
+        boolean hasRejections() {
+            return rejectedItems + rejectedQuotes + rejectedFixes > 0;
+        }
+
+        String rejectionSummary() {
+            return "Rejected items: " + rejectedItems + ", rejected quotes: " + rejectedQuotes
+                    + ", rejected fixes: " + rejectedFixes;
+        }
+    }
+
+    static final class NoUsableItems extends JsonParseException {
+        NoUsableItems() {
+            super("No review item passed validation");
+        }
+    }
+
+    private static final class Rejections {
+        int quotes;
+        int fixes;
     }
 
     static final class Visibility {
@@ -98,65 +120,87 @@ final class ReviewEvidence {
         List<Candidate> candidates = new ArrayList<>();
         List<Concern> concerns = new ArrayList<>();
         List<Objection> disputes = new ArrayList<>();
-        for (JsonElement entry : findings) {
-            JsonObject item = entry.getAsJsonObject();
+        Rejections rejected = new Rejections();
+        int rejectedItems = readEntries(findings, item -> {
             SourceLocation primary = location(item, "primary");
             String title = required(item, "title");
             String explanation = required(item, "explanation");
             Severity severity = Severity.valueOf(required(item, "severity"));
-            List<Quote> evidence = readQuotes(item, visibility);
-            if (!validPrimary(primary, targets) || !hasPrimaryEvidence(primary, evidence)) {
-                continue;
-            }
+            List<Quote> evidence = primaryQuotes(item, primary, targets, visibility, rejected);
             Impact impact = Impact.GENERAL;
             if (github) {
                 String claimed = optional(item, "impact");
                 if ("HISTORICAL".equals(claimed)) {
-                    continue;
+                    return;
                 }
                 if (!("INTRODUCED".equals(claimed) || "WORSENED".equals(claimed))
                         || !provenImpact(item, primary, visibility)) {
                     concerns.add(new Concern(agent, primary, explanation,
                             "The submitted evidence does not establish that the change introduced or worsened this issue.",
                             "Supply the causal diff line and the affected call path or before-and-after behavior."));
-                    continue;
+                    return;
                 }
                 impact = Impact.valueOf(claimed);
             }
             candidates.add(new Candidate(agent, severity, title, explanation, primary, evidence,
                     key(optional(item, "issueKey"), title), optional(item, "recommendation"),
-                    replacement(item, primary), impact));
-        }
-        for (JsonElement entry : unverified) {
-            JsonObject item = entry.getAsJsonObject();
+                    replacement(item, primary, rejected), impact));
+        });
+        rejectedItems += readEntries(unverified, item -> {
             SourceLocation location = location(item, "location");
-            if (validPrimary(location, targets) && hasPrimaryEvidence(location, readQuotes(item, visibility))) {
-                concerns.add(new Concern(agent, location, required(item, "knownFacts"),
-                        required(item, "missingEvidence"), required(item, "suggestedEvidence")));
-            }
-        }
-        for (JsonElement entry : objections) {
-            JsonObject item = entry.getAsJsonObject();
+            primaryQuotes(item, location, targets, visibility, rejected);
+            concerns.add(new Concern(agent, location, required(item, "knownFacts"),
+                    required(item, "missingEvidence"), required(item, "suggestedEvidence")));
+        });
+        rejectedItems += readEntries(objections, item -> {
             SourceLocation location = location(item, "primary");
-            List<Quote> evidence = readQuotes(item, visibility);
-            if (validPrimary(location, targets) && hasPrimaryEvidence(location, evidence)) {
-                disputes.add(new Objection(agent, location, key(required(item, "issueKey"), ""),
-                        required(item, "recommendation"), evidence));
+            List<Quote> evidence = primaryQuotes(item, location, targets, visibility, rejected);
+            disputes.add(new Objection(agent, location, key(required(item, "issueKey"), ""),
+                    required(item, "recommendation"), evidence));
+        });
+        if (rejectedItems > 0 && candidates.isEmpty() && concerns.isEmpty() && disputes.isEmpty()) {
+            throw new NoUsableItems();
+        }
+        return new Output(List.copyOf(candidates), List.copyOf(concerns), List.copyOf(disputes),
+                rejectedItems, rejected.quotes, rejected.fixes);
+    }
+
+    // Only isolate individual records. Invalid JSON or missing top-level arrays must fail the response.
+    private static int readEntries(JsonArray entries, Consumer<JsonObject> read) {
+        int rejected = 0;
+        for (JsonElement entry : entries) {
+            try {
+                read.accept(asObject(entry));
+            } catch (JsonParseException | IllegalArgumentException | ArithmeticException invalid) {
+                rejected++;
             }
         }
-        return new Output(List.copyOf(candidates), List.copyOf(concerns), List.copyOf(disputes));
+        return rejected;
+    }
+
+    private List<Quote> primaryQuotes(JsonObject item, SourceLocation primary, List<String> targets,
+                                      Visibility visibility, Rejections rejected) {
+        List<Quote> quotes = readQuotes(item, visibility, rejected);
+        if (!validPrimary(primary, targets) || !hasPrimaryEvidence(primary, quotes)) {
+            throw new JsonParseException("Missing verified primary evidence");
+        }
+        return quotes;
     }
 
     List<Quote> readQuotes(JsonObject item, Visibility visibility) {
+        return readQuotes(item, visibility, new Rejections());
+    }
+
+    private List<Quote> readQuotes(JsonObject item, Visibility visibility, Rejections rejected) {
         List<Quote> result = new ArrayList<>();
-        for (JsonElement entry : array(item, "evidence", false)) {
-            JsonObject evidence = entry.getAsJsonObject();
+        rejected.quotes += readEntries(array(item, "evidence", false), evidence -> {
             Quote quote = new Quote(location(evidence, "location"), required(evidence, "quote"),
                     required(evidence, "relationship"));
-            if (matchesSnapshot(quote) && visibility.shows(quote)) {
-                result.add(quote);
+            if (!matchesSnapshot(quote) || !visibility.shows(quote)) {
+                throw new JsonParseException("Unverified source quote");
             }
-        }
+            result.add(quote);
+        });
         return result.stream().distinct().toList();
     }
 
@@ -164,7 +208,7 @@ final class ReviewEvidence {
         if (!item.has("change") || item.get("change").isJsonNull()) {
             return false;
         }
-        JsonObject change = item.getAsJsonObject("change");
+        JsonObject change = asObject(item.get("change"));
         Quote quote = new Quote(location(change, "location"), required(change, "quote"), required(change, "reason"));
         Set<Integer> changed = changes.get(quote.location().path());
         return changed != null && quote.location().startLine() == quote.location().endLine()
@@ -258,14 +302,21 @@ final class ReviewEvidence {
                 && source.contains(needle);
     }
 
-    private Replacement replacement(JsonObject item, SourceLocation primary) {
+    private Replacement replacement(JsonObject item, SourceLocation primary, Rejections rejected) {
         if (!item.has("replacement") || item.get("replacement").isJsonNull()) {
             return null;
         }
-        JsonObject object = item.getAsJsonObject("replacement");
-        SourceLocation location = location(object, "location");
-        return primary.path().equals(location.path()) && valid(location, true)
-                ? new Replacement(location, string(object.get("content"))) : null;
+        try {
+            JsonObject object = asObject(item.get("replacement"));
+            SourceLocation location = location(object, "location");
+            if (primary.path().equals(location.path()) && valid(location, true)) {
+                return new Replacement(location, string(object.get("content")));
+            }
+        } catch (JsonParseException | IllegalArgumentException | ArithmeticException invalid) {
+            // A malformed optional edit does not invalidate a verified finding.
+        }
+        rejected.fixes++;
+        return null;
     }
 
     static boolean overlaps(SourceLocation left, SourceLocation right) {
@@ -311,11 +362,15 @@ final class ReviewEvidence {
         return item.getAsJsonArray();
     }
 
-    static SourceLocation location(JsonObject object, String name) {
-        JsonObject location = object.getAsJsonObject(name);
-        if (location == null) {
-            throw new JsonParseException("Expected a location");
+    private static JsonObject asObject(JsonElement value) {
+        if (value == null || !value.isJsonObject()) {
+            throw new JsonParseException("Expected an object");
         }
+        return value.getAsJsonObject();
+    }
+
+    static SourceLocation location(JsonObject object, String name) {
+        JsonObject location = asObject(object.get(name));
         return new SourceLocation(required(location, "path"), integer(location.get("startLine")),
                 integer(location.get("endLine")));
     }

@@ -36,6 +36,9 @@ final class ChatCompletionJson {
             JsonObject thinking = new JsonObject();
             thinking.addProperty("type", "disabled");
             body.add("thinking", thinking);
+            JsonObject format = new JsonObject();
+            format.addProperty("type", "json_object");
+            body.add("response_format", format);
         }
         JsonArray messages = new JsonArray();
         request.messages().forEach(message -> messages.add(encodeMessage(message)));
@@ -109,8 +112,12 @@ final class ChatCompletionJson {
             JsonObject choice = object(choices.getAsJsonArray().get(0));
             checkFinishReason(optionalText(choice.get("finish_reason")));
             JsonObject message = object(choice.get("message"));
-            return new Response(optionalText(message.get("content")), decodeCalls(message.get("tool_calls")),
-                    decodeUsage(root.get("usage")));
+            String content = optionalText(message.get("content"));
+            List<ToolCall> calls = decodeCalls(message.get("tool_calls"));
+            if (calls.isEmpty() && (content == null || content.isBlank())) {
+                throw new ModelFailure(FailureKind.RESPONSE, "Empty model completion", true, null);
+            }
+            return new Response(content, calls, decodeUsage(root.get("usage")));
         } catch (JsonParseException | IllegalArgumentException | ArithmeticException exception) {
             throw new ModelFailure(FailureKind.RESPONSE, "Model returned an invalid completion", false, null);
         }

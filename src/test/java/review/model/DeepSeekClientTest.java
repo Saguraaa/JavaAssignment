@@ -88,6 +88,7 @@ public final class DeepSeekClientTest {
             equal(256, body.get("max_tokens").getAsInt());
             equal(false, body.get("stream").getAsBoolean());
             equal(false, body.has("thinking"));
+            equal(false, body.has("response_format"));
             var messages = body.getAsJsonArray("messages");
             equal("system", messages.get(0).getAsJsonObject().get("role").getAsString());
             equal(PROMPT, messages.get(1).getAsJsonObject().get("content").getAsString());
@@ -140,6 +141,7 @@ public final class DeepSeekClientTest {
             JsonObject officialPayload = JsonParser.parseString(ChatCompletionJson.encode(first, "configured", true))
                     .getAsJsonObject();
             equal("disabled", officialPayload.getAsJsonObject("thinking").get("type").getAsString());
+            equal("json_object", officialPayload.getAsJsonObject("response_format").get("type").getAsString());
         }
     }
 
@@ -197,7 +199,11 @@ public final class DeepSeekClientTest {
             expectFailure(FailureKind.RESPONSE, true, false, call);
             body.set("{\"choices\":[{\"finish_reason\":\"aborted\",\"message\":{\"content\":\"partial\"}}]}");
             expectFailure(FailureKind.RESPONSE, true, false, call);
-            equal(18, calls.get());
+            body.set("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"  \"}}]}");
+            expectFailure(FailureKind.RESPONSE, true, false, call);
+            body.set("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":null}}]}");
+            expectFailure(FailureKind.RESPONSE, true, false, call);
+            equal(20, calls.get());
         }
         var release = new CountDownLatch(1);
         try (Stub stub = new Stub(exchange -> {

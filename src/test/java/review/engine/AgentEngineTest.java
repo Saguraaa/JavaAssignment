@@ -51,12 +51,91 @@ public final class AgentEngineTest {
 
     public static void main(String[] args) {
         routesAndUsesReadOnlyTools();
+        numbersOnlyModelInputWithinBudget();
+        isolatesMalformedEvidence();
+        retriesInvalidResponsesWithoutEchoingContent();
         protectsRequiredCallsAndKeepsOtherBatches();
         handlesGlobalFailureAndCancellation();
         resolvesDisputesOnceAndDeduplicates();
         marksOverlappingReplacements();
         appliesGithubImpactRules();
         System.out.println("Agent engine checks passed.");
+    }
+
+    private static void numbersOnlyModelInputWithinBudget() {
+        assert "7|first\n8|\n9|last\n10|".equals(ReviewPrompts.numbered("first\r\n\rlast\n", 7));
+        var request = new ReviewRequest(List.of(source("A.java", "//\n".repeat(1000) + "class A {}")));
+        var analysis = ANALYSIS.analyze(request.snapshot(), control());
+        var annotated = ReviewPrompts.batches(request, analysis, 24000, true).getFirst();
+        assert annotated.data().contains("1001|class A {}");
+        var compact = ReviewPrompts.batches(request, analysis, 3600, false).getFirst();
+        assert !compact.oversized() && compact.data().contains("class A {}") && !compact.data().contains("1001|");
+    }
+
+    private static void isolatesMalformedEvidence() {
+        String valid = finding("divide", "CRITICAL", "guard zero", null);
+        var broken = ReviewEvidence.object(finding("other", "LOW", "private-detail", null));
+        var citation = broken.getAsJsonArray("evidence").get(0).getAsJsonObject();
+        citation.remove("quote");
+        String missing = broken.toString();
+        citation.addProperty("quote", "  ");
+        String blank = broken.toString();
+        citation.add("quote", com.google.gson.JsonNull.INSTANCE);
+        var mixed = ReviewEvidence.object(valid);
+        mixed.getAsJsonArray("evidence").add(citation);
+        mixed.addProperty("replacement", "private-detail");
+        String json = result(missing, mixed.toString(), blank, broken.toString(), "null", "42")
+                .replace("\"unverified\":[]", "\"unverified\":[{}],\"objections\":[{}]");
+        List<ExecutionEvent> events = new ArrayList<>();
+        var report = engine(config(Map.of("REVIEW_MODEL_RETRIES", "0")), (input, control) -> switch (input.purpose()) {
+            case ROUTER -> response(ROUTE_STYLE);
+            case BUG -> response(EMPTY);
+            case STYLE -> response(json);
+            default -> throw new AssertionError(input.purpose());
+        }).review(UUID.randomUUID(), CROSS_FILE, control(), events::add);
+        assert report.findings().size() == 1 && statuses(report).get(STYLE) == SUCCEEDED;
+        assert report.findings().getFirst().fix() == null;
+        assert report.gate().decision() == ReviewReport.Decision.BLOCK;
+        assert report.degradations().stream().anyMatch(d -> d.type() == DegradationType.MODEL
+                && d.reason().contains("Rejected items: 7, rejected quotes: 4, rejected fixes: 1")) : report;
+        assert events.stream().noneMatch(e -> e.state() == State.FAILED || e.toString().contains("private-detail"));
+        assertEventPairs(events);
+    }
+
+    private static void retriesInvalidResponsesWithoutEchoingContent() {
+        String valid = finding("divide", "HIGH", "guard zero", null);
+        String ungrounded = result(valid.replace("return 1 / y;", "private-detail"));
+        var attempts = new AtomicInteger();
+        var events = new ArrayList<ExecutionEvent>();
+        var report = engine(config(Map.of("REVIEW_MODEL_RETRIES", "2")), (input, control) -> {
+            if (input.purpose() == Purpose.ROUTER) {
+                return response(ROUTE_BUG);
+            }
+            assert !input.messages().toString().contains("private-detail");
+            String system = input.messages().getFirst().content();
+            return switch (attempts.incrementAndGet()) {
+                case 1 -> response("{\"private-detail\":");
+                case 2 -> {
+                    assert system.contains("Invalid JSON");
+                    yield response(ungrounded);
+                }
+                case 3 -> {
+                    assert system.contains("evidence and field validation");
+                    yield response(result(valid));
+                }
+                default -> throw new AssertionError();
+            };
+        }).review(UUID.randomUUID(), CROSS_FILE, control(), events::add);
+        assert attempts.get() == 3 && report.findings().size() == 1 : report;
+        assert events.stream().filter(e -> e.stage() == Stage.MODEL && e.state() == State.FAILED).count() == 2;
+        assert events.stream().noneMatch(e -> e.toString().contains("private-detail"));
+        assertEventPairs(events);
+        for (String invalid : List.of(ungrounded, "{\"findings\":[]}", result(valid.replace("\"return 1 / y;\"", "null")))) {
+            var exhausted = engine(config(Map.of("REVIEW_MODEL_RETRIES", "0")), (input, control) ->
+                    response(input.purpose() == Purpose.ROUTER ? ROUTE_BUG : invalid))
+                    .review(UUID.randomUUID(), CROSS_FILE, control(), e -> { });
+            assert statuses(exhausted).get(BUG) == FAILED && exhausted.gate().decision() == ReviewReport.Decision.BLOCK;
+        }
     }
 
     private static void routesAndUsesReadOnlyTools() {
@@ -75,7 +154,7 @@ public final class AgentEngineTest {
                 }
                 assert request.tools().isEmpty();
                 assert request.messages().get(3).content().contains("INVALID_ARGUMENT");
-                assert request.messages().get(4).content().contains("int y = 0;");
+                assert request.messages().get(4).content().contains("2|    int y = 0;");
                 yield response("""
                         {"findings":[%s,%s,%s],"unverified":[{"location":%s,"knownFacts":"integer division",
                         "missingEvidence":"actual caller range","suggestedEvidence":"tests for boundary values",

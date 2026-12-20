@@ -104,6 +104,10 @@ public final class AgentEngine implements ReviewEngine {
                     for (ExpertCheck check : batch.checks().values()) {
                         checks.add(new Check(batch.batch().id(), check.agent, batch.batch().paths(), check.status, check.reason));
                         outputs.add(check.output);
+                        if (check.output.hasRejections()) {
+                            degrade(DegradationType.MODEL, batch.batch().id(),
+                                    check.agent + " · " + check.output.rejectionSummary());
+                        }
                     }
                     boolean incomplete = batch.checks().values().stream().anyMatch(check -> check.status == CheckStatus.FAILED
                             || check.status == CheckStatus.NOT_RUN);
@@ -255,7 +259,8 @@ public final class AgentEngine implements ReviewEngine {
                         response -> evidence.parseExpert(response, check.agent, batch.paths(), visibility));
                 check.finish(CheckStatus.SUCCEEDED, null);
                 events.finish(node, SUCCEEDED, "Expert review completed.", "Evidence-backed findings: "
-                        + check.output.findings().size() + ", pending verification: " + check.output.concerns().size(), null);
+                        + check.output.findings().size() + ", pending verification: " + check.output.concerns().size()
+                        + ". " + check.output.rejectionSummary(), null);
             } catch (CancellationException | TaskControl.DeadlineExceeded | Problem failed) {
                 String reason = failed instanceof CancellationException ? CANCEL_REASON
                         : failed instanceof TaskControl.DeadlineExceeded ? TIME_REASON : failed.getMessage();
