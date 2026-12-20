@@ -24,7 +24,13 @@
 4. 只有证据能联系到变更且影响为 INTRODUCED 或 WORSENED 的意见进入正式报告。新增行使用 [PR Review 接口](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request) 发布行评，其余进入总结。若 GitHub 以 422 拒绝行定位，脚本尝试将意见合并到总结。发布前再次比较 PR 头。超出提交预算、模型关键检查失败或集成错误都会阻断。没有可审 Java 目标时跳过审查。
 5. 在获准的演示仓库提交已知问题，检查状态、行评、历史问题排除，再向同一 PR 推送修复提交复查。详见[实测记录](verification.md)。
 
-私有演示仓库使用 [JavaCICDLab 的工作流](https://github.com/Saguraaa/JavaCICDLab/blob/2374eb7e1b4708b5b3970862856867b65824b499/.github/workflows/java-review.yml)。它仅处理仓库所有者在同一仓库发起并触发的、目标为 main 的 PR。Runner 通过临时的 `GITHUB_TOKEN` 下载同仓库私有 Release `reviewer-4f0cf3a`，再按工作流内固定的 SHA-256 校验。因此该演示无需配置公开下载地址。升级审查器时应同时更新发布标签和哈希。演示将 `REVIEW_GATE_BLOCK_AT` 设为 `MEDIUM`，原项目默认仍为 `CRITICAL`。
+私有演示仓库使用 [JavaCICDLab 的工作流](https://github.com/Saguraaa/JavaCICDLab/blob/25f89b6579b83197aff19f4aec032534ac0ebc96/.github/workflows/java-review.yml)。它仅处理仓库所有者在同一仓库发起并触发的、目标为 main 的 PR。Runner 通过临时的 `GITHUB_TOKEN` 下载同仓库私有 Release `reviewer-de9a801`，再按工作流内固定的 SHA-256 校验。因此该演示无需配置公开下载地址。升级审查器时应同时更新发布标签和哈希。演示将 `REVIEW_GATE_BLOCK_AT` 设为 `MEDIUM`，原项目默认仍为 `CRITICAL`。
+
+### 从失败通知定位问题
+
+点开通知对应的 Actions 运行，在 **Summary** 中查看审查结论、阻断数量、原因和修复建议。点击文件行号打开被审提交的代码，后续修复不会改变链接指向。**Annotations** 优先标注严重程度最高的 10 条问题。若服务启动、JAR 校验或取数失败，摘要会提示应检查的流程步骤。若没有可审 Java 改动，摘要说明跳过原因。
+
+在摘要末尾或 **Artifacts** 区域下载 `java-review-pr-…` 压缩包。门禁阻断也保留 7 天。包内的 `review.md` 适合直接阅读，`review.json` 是完整结构化报告，可能包含代码片段和修复内容，应按仓库代码的权限管理。模板仅上传这两个文件。已有工作流需同时升级受信 JAR 和模板，旧运行不会补写摘要。
 
 本地仅生成反馈时，在存在两个提交的仓库执行以下命令。需先启动同一台机器上的审查服务。省略 `--publish` 不会向 GitHub 写入数据，结果为当前目录的 `review-feedback.json`。
 

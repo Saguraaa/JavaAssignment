@@ -47,6 +47,18 @@
 
 三轮在同一个草稿 PR 中完成，后两轮由推送修复自动触发。阻断阈值始终为 MEDIUM。实测确认状态从 failure 变为 success。演示仓库 main 未开启分支保护，未强制限制合并。PR 保持未合并，未触发运费计算器的版本标签发布。链接仅对有该仓库访问权限的用户可见。
 
+## GitHub Actions 失败原因展示复测
+
+[PR #2](https://github.com/Saguraaa/JavaCICDLab/pull/2) 使用 [审查器 de9a801](https://github.com/Saguraaa/JavaCICDLab/releases/tag/reviewer-de9a801) 和相同的 MEDIUM 门槛。运行 Summary 显示门禁结论、问题位置、原因和修复建议，源码链接指向被审提交。新输出只适用于升级后的运行。
+
+| 提交 | Actions 运行 | 核对结果 |
+| --- | --- | --- |
+| `889f2ac` | [阻断](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50624459476) | 两条问题。Shipping.java 第 20 行的减法导致负运费，标注为 HIGH，另有一条 LOW。 |
+| `9522792` | [阻断](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50624558092) | 两条 MEDIUM 和一条 LOW。模型指出命令行和计费职责混合、测试依赖错误文案前缀。它把英文文案误称为中文，人工核对后仅采纳了关于文案依赖的判断。 |
+| `b5431cc` | [放行](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50624727818) | 独立 CLI、按异常类型断言后，剩余三条 LOW 和五条待核实意见。普通 CI 通过，提交状态 java-review 为 success。 |
+
+三次均通过 GitHub API 核对了行号标注、提交状态和报告上传结果，实际下载并校验了压缩包的 SHA-256、Markdown 及 JSON 门禁结论。第三次使用升级后的上传组件，未再出现旧运行环境告警。仓库为私有，在线报告保留 7 天。离线回归通过 12 组 Java 和 5 项 Python 测试。
+
 ## 复现和待验收
 
 按 [README](../README.md) 运行测试。审查平均值示例时用 5 和 2 说明整除丢失小数。风格示例 Labels 第 3 行变量名含义不清。性能示例 Join 第 4 行循环拼接字符串。Positive 为正常对照。多文件场景见 [请求样例](../examples/review-request.json)。

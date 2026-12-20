@@ -58,7 +58,7 @@ jobs:
       - name: Save review files even when the gate blocks
         id: reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: java-review-pr-${{ github.event.pull_request.number }}-attempt-${{ github.run_attempt }}
           path: |
