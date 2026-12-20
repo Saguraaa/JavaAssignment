@@ -35,11 +35,22 @@
 
 最后一轮的定向测试和完整审查各过滤 1 条主位置与证据位置不重叠的意见。3 次完整审查分别保留 5、8、7 条问题。上述统计限于该示例和本次模型输出。离线回归通过 12 组 Java、12 项 Node 和 2 项 Python 测试。
 
+## 2026-12-20 GitHub PR 多 Agent 实测
+
+在私有仓库 [JavaCICDLab 的 PR #1](https://github.com/Saguraaa/JavaCICDLab/pull/1) 使用 [Assignment 审查器 4f0cf3a](https://github.com/Saguraaa/JavaCICDLab/releases/tag/reviewer-4f0cf3a) 和 `deepseek-flash`。工作流从 main 读取配置，在 Runner 内启动服务。模型密钥由 Actions Secret 注入。普通 CI 负责测试并生成运费计算器 JAR，独立的 Agent 工作流审查 Java 变更，在 PR 头提交上写入 `java-review` 状态。
+
+| PR 提交 | 普通 CI | Agent 审查 | 证据 |
+| --- | --- | --- | --- |
+| `a19c198` | [通过](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619652329) | [BLOCK](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619652385) | [第 20 行](https://github.com/Saguraaa/JavaCICDLab/pull/1#discussion_r4992732084) 把加收 12 元写成减去 12 元，得到负运费。 |
+| `e03e5e2` | [通过](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619783874) | [BLOCK](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619780604) | 运费修正后，[新加的命令行参数判断](https://github.com/Saguraaa/JavaCICDLab/pull/1#discussion_r4992737967) 被评为 MEDIUM，达到演示阈值。 |
+| `db472a6` | [通过](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619902211) | [ALLOW](https://github.com/Saguraaa/JavaCICDLab/actions/runs/50619900561) | 分离参数校验并补充边界测试。[复查总结](https://github.com/Saguraaa/JavaCICDLab/pull/1#pullrequestreview-6429942332) 为 COMPLETED / WARN / ALLOW，保留一条关于 CLI 职责划分的 LOW 意见。 |
+
+三轮在同一个草稿 PR 中完成，后两轮由推送修复自动触发。阻断阈值始终为 MEDIUM。实测确认状态从 failure 变为 success。演示仓库 main 未开启分支保护，未强制限制合并。PR 保持未合并，未触发运费计算器的版本标签发布。链接仅对有该仓库访问权限的用户可见。
+
 ## 复现和待验收
 
 按 [README](../README.md) 运行测试。审查平均值示例时用 5 和 2 说明整除丢失小数。风格示例 Labels 第 3 行变量名含义不清。性能示例 Join 第 4 行循环拼接字符串。Positive 为正常对照。多文件场景见 [请求样例](../examples/review-request.json)。
 
 - **DeepSeek 工作台截图待补。** 已完成上述真实客户端和编排引擎测试。浏览器截图使用替身。提交报告前可在工作台用真实模型运行其他样例，核对任务 ID、返回意见、用量和日志并保存脱敏截图。
 - **IDEA 待验证。** 已测等价 CLI 子进程。仍需在实际 External Tools 中点击诊断，确认文件与行号。
-- **GitHub 待验证。** 未指定获准发布 JAR 的地址与 PR 仓库。需要安装 [工作流模板](../examples/github/java-review.yml) 后检查提交状态、行评与修复重查。离线测试未向外部发评论。
 - **报告提交前。** 由本人复核内容、补个人资料及真实联调证据，按课程要求重命名报告，分开提交报告和源码压缩包。
