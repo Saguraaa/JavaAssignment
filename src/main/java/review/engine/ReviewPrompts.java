@@ -63,7 +63,8 @@ final class ReviewPrompts {
             "suggestedEvidence":"...","evidence":[Evidence]}. Exclude speculation with no source evidence.
             Objection = {"primary":Location,"issueKey":"stable mechanism","recommendation":"reason the
             issue claim is incorrect","evidence":[Evidence]}. State objections only with concrete evidence.
-            For GITHUB include impact for every finding. Label independent pre-existing issues HISTORICAL.
+            For GITHUB include impact and a concrete recommendation for every finding.
+            Label independent pre-existing issues HISTORICAL.
             For INTRODUCED or WORSENED identify the causal diff line and explain the causal chain, including
             any call path to an affected unchanged location. Use UNCERTAIN when the data cannot establish it.
             Only call tools via native tool calls for missing context. Never output tool requests as JSON text.

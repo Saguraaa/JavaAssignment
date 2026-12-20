@@ -23,6 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context=java-review
       - name: Verify the trusted release and fetch Git objects without a checkout
+        id: prepare
         env:
           JAR_URL: ${{ vars.REVIEW_JAR_URL }}
           JAR_SHA: ${{ vars.REVIEW_JAR_SHA256 }}
@@ -53,7 +54,37 @@ jobs:
           unset DEEPSEEK_API_KEY
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8080/api/v1/health
           cd objects.git
-          python3 -I ../ci/review_pr.py "$BASE" "$HEAD_SHA" --jar ../review.jar --publish "$PR"
+          python3 -I ../ci/review_pr.py "$BASE" "$HEAD_SHA" --jar ../review.jar --publish "$PR" --report-dir "$RUNNER_TEMP/java-review"
+      - name: Save review files even when the gate blocks
+        id: reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-review-pr-${{ github.event.pull_request.number }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/java-review/review.md
+            ${{ runner.temp }}/java-review/review.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Link report or diagnose a workflow failure
+        if: always()
+        env:
+          ARTIFACT_URL: ${{ steps.reports.outputs.artifact-url }}
+          RESULT: ${{ job.status }}
+          SETUP: ${{ steps.prepare.outcome }}
+        run: |
+          if [[ -n "$ARTIFACT_URL" ]]; then
+            echo "[下载完整审查报告（Markdown 和 JSON，保留 7 天）]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -f "$RUNNER_TEMP/java-review/review.json" ]]; then
+            echo '报告上传失败，请检查 Save review files 步骤。' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$RESULT" == failure ]]; then
+            echo '## 审查流程异常，未取得门禁报告' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$SETUP" != success ]]; then
+              echo '请检查提交状态写权限、审查器下载、SHA-256 校验和 Git 对象获取步骤。' >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo '请检查模型配置、服务启动、提交大小及审查命令的执行日志。' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
       - name: Publish the gate on the PR head
         if: always()
         env:
