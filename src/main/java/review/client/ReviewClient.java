@@ -9,6 +9,7 @@ import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Shared by the IDE and CI. A task credential lives only in the scope of one call. */
 public final class ReviewClient implements AutoCloseable {
@@ -35,13 +36,23 @@ public final class ReviewClient implements AutoCloseable {
     }
 
     public ReviewReport review(ReviewRequest request) throws IOException, InterruptedException {
-        Instant deadline = Instant.now().plus(timeout);
+        return review(request, progress -> {});
+    }
+
+    record Progress(UUID taskId, String status, long seconds) {}
+
+    ReviewReport review(ReviewRequest request, Consumer<Progress> progress) throws IOException, InterruptedException {
+        Instant start = Instant.now();
+        Instant deadline = start.plus(timeout);
         var created = send(HttpRequest.newBuilder(reviews).timeout(remaining(deadline))
                 .header("X-Review-Client", "cli").header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(request), StandardCharsets.UTF_8)).build(), 202);
         UUID task = UUID.fromString(required(created, "taskId"));
         String token = required(created, "accessToken");
         URI location = URI.create(reviews + "/" + task);
+        progress.accept(new Progress(task, "ACCEPTED", Duration.between(start, Instant.now()).toSeconds()));
+        String previous = "";
+        long nextUpdate = 0;
         for (;;) {
             var state = send(HttpRequest.newBuilder(location).timeout(remaining(deadline))
                     .header("Authorization", "Bearer " + token).GET().build(), 200);
@@ -51,10 +62,17 @@ public final class ReviewClient implements AutoCloseable {
                 result.validateAgainst(request.snapshot());
                 return result;
             }
-            switch (required(state, "status")) {
-                case "RUNNING", "QUEUED" -> Thread.sleep(250);
-                default -> throw new IOException("Review ended without a report");
+            String status = required(state, "status");
+            if (!status.equals("RUNNING") && !status.equals("QUEUED")) {
+                throw new IOException("Review ended without a report");
             }
+            long seconds = Duration.between(start, Instant.now()).toSeconds();
+            if (!status.equals(previous) || seconds >= nextUpdate) {
+                progress.accept(new Progress(task, status, seconds));
+                previous = status;
+                nextUpdate = seconds + 5;
+            }
+            Thread.sleep(250);
         }
     }
 

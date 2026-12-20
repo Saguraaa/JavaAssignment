@@ -8,11 +8,15 @@
 | --- | --- |
 | Name | Java Review |
 | Program | 本机 JDK 21 的 java.exe 绝对路径 |
-| Arguments | `-Dfile.encoding=UTF-8 -jar "E:\impfile\imp\JAVA\Assignment\build\java-review.jar" ide "$FilePath$"` |
+| Arguments | `-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "E:\impfile\imp\JAVA\Assignment\build\java-review.jar" ide "$FilePath$"` |
 | Working directory | `$ProjectFileDir$` |
 | Output filters | `$FILE_PATH$:$LINE$:$COLUMN$.*` |
 
-换机器后修改 JAR 路径。启用 Console，在 Tools → External Tools → Java Review 执行。控制台输出绝对路径、行号和列号，列固定为 1。点击位置检查能否跳转。命令行等价测试为 `java -jar build/java-review.jar ide examples/cases/Metrics.java`。服务收到文件名和全文，机器绝对路径保留在本地。IDE 客户端使用独立 Bearer 凭据，浏览器无法凭任务 ID 打开 IDE 任务。
+换机器后修改 JAR 路径。启用 Console，打开 Java 文件后按 `Ctrl+Shift+A` 搜索并运行 `Java Review`，或从 Tools → External Tools 进入。
+
+在运行控制台查看提交提示和任务 ID。客户端轮询到排队或审查状态时会打印进度，状态不变时约每 5 秒更新一次。等到末尾出现 `status=` 和 `gate=` 再判断结果，无需重复提交。点击诊断中的绝对路径和行号可跳转到源码，列固定为 1。若审查失败，可在服务的审计日志中按任务 ID 查找原因。
+
+命令行等价测试为 `java -jar build/java-review.jar ide examples/cases/Metrics.java`。服务收到文件名和全文，机器绝对路径保留在本地。IDE 客户端使用独立 Bearer 凭据，浏览器无法凭任务 ID 打开 IDE 任务。
 
 ## GitHub PR
 

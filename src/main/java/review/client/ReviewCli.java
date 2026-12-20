@@ -26,10 +26,26 @@ public final class ReviewCli {
             Path file = Path.of(args[1]).toAbsolutePath().normalize();
             var json = JsonCodec.gson();
             var request = ide ? currentFile(file) : json.fromJson(Files.readString(file), ReviewRequest.class);
-            ReviewReport report = client.review(request);
+            ReviewReport report;
             if (ide) {
+                out.printf("[Java Review] 正在提交 %s 到本地审查服务…%n", line(file.getFileName().toString()));
+                report = client.review(request, progress -> {
+                    if (progress.status().equals("ACCEPTED")) {
+                        out.printf("[Java Review] 已受理，任务 ID %s%n", progress.taskId());
+                    } else {
+                        out.printf("[Java Review] %s，已等待 %d 秒%n",
+                                progress.status().equals("QUEUED") ? "排队中" : "审查中", progress.seconds());
+                    }
+                });
+                out.printf("[Java Review] %s，发现 %d 个问题%n", switch (report.executionStatus()) {
+                    case COMPLETED -> "审查完成";
+                    case PARTIAL -> "部分检查未完成";
+                    case FAILED -> "审查失败";
+                    case CANCELLED -> "审查已取消";
+                }, report.findings().size());
                 printDiagnostics(file, report, out);
             } else {
+                report = client.review(request);
                 // Keep untrusted model output out of CI command streams.
                 Files.writeString(Path.of(args[2]), json.toJson(report), StandardOpenOption.CREATE_NEW);
             }
@@ -39,6 +55,11 @@ public final class ReviewCli {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             err.println("Review interrupted");
+        } catch (java.net.ConnectException unavailable) {
+            err.println(ide ? "无法连接本地审查服务，请先启动 java-review.jar serve 并核对 REVIEW_PORT。"
+                    : "Cannot connect to the local review service.");
+        } catch (java.net.http.HttpTimeoutException timeout) {
+            err.println(ide ? "等待本地审查服务超时，请检查服务和审查日志。" : "Review timed out.");
         } catch (IOException failure) {
             err.println("Review I/O failed. Check the UTF-8 input, new output path and local review service.");
         } catch (RuntimeException invalid) {
