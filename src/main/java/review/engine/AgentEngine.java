@@ -44,6 +44,7 @@ public final class AgentEngine implements ReviewEngine {
     private static final String BUG_FOCUS = "核查正确性、异常及边界情况，并用提交源码核实疑点。";
     private static final String CANCEL_REASON = "Review cancelled.";
     private static final String TIME_REASON = "Review deadline exceeded.";
+    // 各次审查共用的配置和服务，单次任务的状态由 Run 保存。
     private final ReviewConfig config;
     private final StaticAnalyzer analyzer;
     private final SourceTools tools;
@@ -59,6 +60,7 @@ public final class AgentEngine implements ReviewEngine {
         this.model = Objects.requireNonNull(model);
     }
 
+    /** 为本次审查单独保存执行状态，采用调用方和引擎中较早的截止时间。 */
     @Override
     public ReviewReport review(UUID taskId, ReviewRequest request, TaskControl caller, EventSink sink) {
         Instant configuredDeadline = Instant.now().plus(config.limits().reviewTimeout());
@@ -72,6 +74,7 @@ public final class AgentEngine implements ReviewEngine {
         private final SourceSnapshot snapshot;
         private final TaskControl control;
         private final EngineEvents events;
+        // 记录哪些环节未能完整执行，供最终报告说明审查范围。
         private final List<Degradation> degradations = new ArrayList<>();
 
         Run(UUID taskId, ReviewRequest request, TaskControl control, EventSink sink) {
@@ -82,6 +85,7 @@ public final class AgentEngine implements ReviewEngine {
             this.events = new EngineEvents(taskId, sink);
         }
 
+        /** 根据静态分析结果分批审查，汇总专家意见后交给门禁策略生成报告。 */
         ReviewReport review() {
             try {
                 Analysis analysis = analyze();
@@ -91,7 +95,7 @@ public final class AgentEngine implements ReviewEngine {
                         config.limits().contextTokens() - config.limits().outputTokens(), config.limits().maxToolRounds() > 0);
                 List<PlannedBatch> plan = new ArrayList<>();
                 int requiredRemaining = (int) batches.stream().filter(batch -> !batch.oversized()).count();
-                for (Batch batch : batches) {
+                    for (Batch batch : batches) {
                     if (!batch.oversized()) {
                         requiredRemaining--;
                     }
@@ -154,6 +158,7 @@ public final class AgentEngine implements ReviewEngine {
             return new Analysis(Map.of(), List.of(), false);
         }
 
+        /** 为当前批次选定专家并优先检查缺陷，为后续批次保留必需的模型调用次数。 */
         private PlannedBatch runRequired(Batch batch, Analysis analysis, ModelSession session, ReviewEvidence evidence,
                                          int requiredRemaining) {
             Node node = events.start(null, BATCH, batch.id(), null, null, "Preparing review batch.",
@@ -189,6 +194,7 @@ public final class AgentEngine implements ReviewEngine {
             return planned;
         }
 
+        /** 让模型选择专家并指定检查重点，路由失败且任务仍可继续时改用本地规则。 */
         private Map<Agent, String> route(Batch batch, Node parent, ModelSession session, Analysis analysis, int reserved) {
             Node node = events.start(parent, ROUTING, batch.id(), null, null, "Selecting review experts.", null);
             try {
@@ -213,6 +219,7 @@ public final class AgentEngine implements ReviewEngine {
             }
         }
 
+        /** 优先处理完各批次的缺陷检查后，按并发上限运行其余已选专家。 */
         private void runOptional(List<PlannedBatch> plan, ModelSession session, ReviewEvidence evidence) {
             List<Runnable> work = new ArrayList<>();
             for (PlannedBatch batch : plan) {
@@ -237,6 +244,7 @@ public final class AgentEngine implements ReviewEngine {
             }
         }
 
+        /** 按专家职责发起审查，核对回复中的证据并记录本项检查的执行状态。 */
         private void runExpert(PlannedBatch planned, ExpertCheck check, ModelSession session, ReviewEvidence evidence,
                                int reserved) {
             if (check.status != null) {
@@ -284,6 +292,7 @@ public final class AgentEngine implements ReviewEngine {
         }
     }
 
+    /** 解析专家名单，补上路由器遗漏的缺陷检查。 */
     private static Map<Agent, String> parseRoute(String json) {
         var result = new EnumMap<Agent, String>(Agent.class);
         var experts = ReviewEvidence.array(ReviewEvidence.object(json), "experts", true);
@@ -320,6 +329,7 @@ public final class AgentEngine implements ReviewEngine {
         return selected;
     }
 
+    /** 把同一批源码、执行节点和专家检查计划关联起来，供后续调度和汇总。 */
     private record PlannedBatch(Batch batch, Node node, Map<Agent, ExpertCheck> checks) { }
 
     private static final class ExpertCheck {

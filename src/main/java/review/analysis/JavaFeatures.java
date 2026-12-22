@@ -37,9 +37,11 @@ import review.api.TaskControl;
 final class JavaFeatures extends TreePathScanner<Void, Void> {
     private final Trees trees;
     private final SourcePositions positions;
+    // 按文件定位本次提交中的源码，供跨文件查找声明时使用。
     private final Map<URI, JavaAnalyzer.Input> sources;
     private final JavaAnalyzer.Input source;
     private final TaskControl control;
+    // 遍历当前文件的语法树时收集声明、循环和调用位置。
     private final List<Declaration> types = new ArrayList<>();
     private final List<Declaration> fields = new ArrayList<>();
     private final List<Declaration> methods = new ArrayList<>();
@@ -146,6 +148,7 @@ final class JavaFeatures extends TreePathScanner<Void, Void> {
         }
     }
 
+    /** 记录调用位置，只有在本次提交中找到对应声明时才确认调用关系。 */
     private void addCall(Tree tree, String name) {
         TreePath callPath = getCurrentPath();
         SourceLocation location = location(callPath, tree, source);

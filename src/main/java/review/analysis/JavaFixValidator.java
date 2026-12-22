@@ -22,12 +22,14 @@ import review.api.StaticAnalyzer.SourceKind;
 import review.api.TaskControl;
 
 public final class JavaFixValidator implements FixValidator {
+    // 修改前后共用同一分析器，便于对照诊断结果。
     private final StaticAnalyzer analyzer;
 
     public JavaFixValidator(StaticAnalyzer analyzer) {
         this.analyzer = Objects.requireNonNull(analyzer, "analyzer");
     }
 
+    /** 核对源码版本和替换范围，排除冲突后对整批修改进行静态验证。 */
     @Override
     public Preview preview(SourceSnapshot snapshot, String expectedVersion, List<Replacement> replacements,
                            TaskControl control) {
@@ -99,6 +101,7 @@ public final class JavaFixValidator implements FixValidator {
         return new Preview(Status.VERIFIED, version, changes, added, null);
     }
 
+    /** 在内存中按行合并替换内容，并记录未改动的行在原文件中的位置。 */
     private static EditedFile apply(SourceFile original, List<Replacement> edits, TaskControl control) {
         var lines = new SourceLines(original);
         var content = new StringBuilder(original.content().length());
@@ -155,6 +158,7 @@ public final class JavaFixValidator implements FixValidator {
         content.append(part);
     }
 
+    /** 按原行号比对各文件的诊断，筛出本次修改新增的问题。 */
     private static List<Diagnostic> addedDiagnostics(List<SourceFile> files, Analysis before, Analysis after,
                                                      Map<String, int[]> originalLines, TaskControl control) {
         var added = new ArrayList<Diagnostic>();
@@ -217,5 +221,6 @@ public final class JavaFixValidator implements FixValidator {
         return new Preview(status, version, List.of(), List.of(), reason);
     }
 
+    /** 修复后的文件及未改动行对应的原行号，用于识别因行号偏移而移动的旧诊断。 */
     private record EditedFile(SourceFile file, int[] originalLines) { }
 }

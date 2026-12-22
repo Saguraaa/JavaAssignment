@@ -10,7 +10,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 
+/** 本次审查使用的固定源码集合，报告和修复预览通过版本号确认引用的是同一份源码。 */
 public record SourceSnapshot(String version, List<SourceFile> files) {
+    /** 固定本次提交的文件集合，检查目标文件、重复路径和源码版本。 */
     public SourceSnapshot {
         files = List.copyOf(files);
         if (files.stream().noneMatch(file -> file.role() == SourceFile.Role.TARGET)) {
@@ -39,6 +41,7 @@ public record SourceSnapshot(String version, List<SourceFile> files) {
                 .orElseThrow(() -> new IllegalArgumentException("File is not in this submission: " + normalized));
     }
 
+    /** 检查行范围是否落在快照内，必要时将位置限制在待审文件中。 */
     public void validate(SourceLocation location, boolean targetOnly) {
         Objects.requireNonNull(location, "location");
         SourceFile file = requireFile(location.path());
@@ -50,6 +53,7 @@ public record SourceSnapshot(String version, List<SourceFile> files) {
         }
     }
 
+    /** 根据路径、角色和正文生成版本标识，提交顺序不影响结果。 */
     private static String versionOf(List<SourceFile> files) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

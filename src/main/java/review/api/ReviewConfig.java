@@ -5,7 +5,9 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 
+/** 服务启动时读取的审查配置，供 HTTP 服务、审查引擎和模型客户端共用。 */
 public record ReviewConfig(Network network, Model model, Limits limits, GatePolicy gatePolicy) {
+    /** 指定监听地址和端口，限制并发审查数、全局与单会话队列长度及任务保留时间。 */
     public record Network(String host, int port, int activeReviews, int queuedReviews,
                           int queuedPerSession, Duration retainedFor) {
         public Network {
@@ -17,7 +19,7 @@ public record ReviewConfig(Network network, Model model, Limits limits, GatePoli
             }
         }
     }
-
+    /** 指定模型服务地址和模型名，并限制同时发出的请求数和单次请求时长。 */
     public record Model(URI baseUrl, String name, int parallelRequests, Duration requestTimeout) {
         public Model {
             Objects.requireNonNull(baseUrl, "model base URL");
@@ -32,7 +34,7 @@ public record ReviewConfig(Network network, Model model, Limits limits, GatePoli
             }
         }
     }
-
+    /** 限制提交大小和审查时长，并为模型调用、重试、工具查询和上下文设置上限。 */
     public record Limits(Duration reviewTimeout, int maxModelCalls, int modelRetries, int maxToolRounds,
                          int contextTokens, int outputTokens, int maxRequestBytes) {
         public Limits {
@@ -55,6 +57,7 @@ public record ReviewConfig(Network network, Model model, Limits limits, GatePoli
         return fromEnvironment(System.getenv());
     }
 
+    /** 从环境配置中读取网络、模型、资源限制和门禁策略，未指定的项使用默认值。 */
     public static ReviewConfig fromEnvironment(Map<String, String> environment) {
         return new ReviewConfig(new Network(value(environment, "REVIEW_HOST", "127.0.0.1"),
                 number(environment, "REVIEW_PORT", 8080), number(environment, "REVIEW_ACTIVE_REVIEWS", 8),

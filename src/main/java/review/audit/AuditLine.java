@@ -18,6 +18,7 @@ final class AuditLine {
 
     private AuditLine() { }
 
+    /** 将任务标识、执行阶段和过滤后的摘要等信息整理成一行审计日志。 */
     static String format(AuditSink.Entry entry) {
         StringBuilder line = new StringBuilder()
                 .append("time=").append(entry.timestamp())
@@ -42,9 +43,8 @@ final class AuditLine {
         return tool == null ? entry.stage().name() : tool;
     }
 
+    /** 仅保留状态和符合约定的字段，避免将源码、异常原文或凭据写入日志。 */
     private static String summary(AuditSink.Entry entry) {
-        // A free-text scanner cannot reliably identify source, exception messages or credentials.
-        // Accept only a state followed by known field names and tightly constrained values.
         String raw = entry.summary();
         if (raw.length() > MAX_SUMMARY_LENGTH || CONTROL.matcher(raw).find()) {
             return "摘要已省略";

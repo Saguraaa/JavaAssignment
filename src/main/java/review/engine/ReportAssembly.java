@@ -43,8 +43,10 @@ import review.engine.ReviewEvidence.Quote;
 import review.engine.ReviewEvidence.Visibility;
 
 final class ReportAssembly {
+    /** 各专家意见合并后的问题、待核实项和冲突记录，供门禁策略生成最终报告。 */
     record Result(List<Finding> findings, List<Unverified> unverified, List<Conflict> conflicts) { }
 
+    /** 同一问题上的不同修复建议或事实异议，连同各方证据交给模型仲裁。 */
     private record Dispute(String id, List<Candidate> candidates, List<Objection> objections,
                            List<Viewpoint> viewpoints, List<Quote> evidence, boolean important) {
         SourceLocation location() {
@@ -52,10 +54,16 @@ final class ReportAssembly {
         }
     }
 
+    /** 单项争议的仲裁意见，说明采纳哪位专家的观点、依据和是否需要复核。 */
     private record Decision(Agent adopted, String rationale, List<Quote> evidence, boolean needsReview) { }
+
+    /** 汇总后保留的问题及其证据，附上仍需静态验证的可选修复方案。 */
     private record Resolved(Candidate candidate, List<Quote> evidence, Replacement replacement) { }
+
+    /** 位置和已知事实都相同的待核实项只保留一份。 */
     private record UnverifiedKey(SourceLocation location, String knownFacts) { }
 
+    // 合并重复意见时，优先保留严重程度更高的描述。
     private static final Comparator<Candidate> PRIORITY = Comparator.comparing(Candidate::severity).reversed()
             .thenComparing(Candidate::agent).thenComparing(candidate -> candidate.primary().path())
             .thenComparingInt(candidate -> candidate.primary().startLine()).thenComparing(Candidate::title);
@@ -80,6 +88,7 @@ final class ReportAssembly {
         this.degradations = degradations;
     }
 
+    /** 合并各专家发现的相同问题，处理意见分歧并核验修复建议。 */
     Result assemble(List<Output> outputs) {
         List<List<Candidate>> groups = new ArrayList<>();
         List<Candidate> candidates = outputs.stream().flatMap(output -> output.findings().stream()).sorted(PRIORITY).toList();
@@ -158,6 +167,7 @@ final class ReportAssembly {
         return new Result(findings, unverified, conflicts);
     }
 
+    /** 由模型依据现有证据仲裁，定向复核时还可调用工具补充证据。 */
     private Map<String, Decision> decide(List<Dispute> disputes, boolean directed) {
         if (disputes.isEmpty() || control.isCancelled() || control.remaining().isZero() || session.global() != null) {
             return Map.of();
@@ -237,6 +247,7 @@ final class ReportAssembly {
         return Map.copyOf(result);
     }
 
+    /** 标记修改范围冲突的建议，对其余替换方案逐一进行静态验证。 */
     private Suggestion fix(Replacement replacement, Set<Replacement> overlaps) {
         if (replacement == null) {
             return null;
@@ -274,6 +285,7 @@ final class ReportAssembly {
         return candidate.evidence().stream().anyMatch(quote -> ReviewEvidence.overlaps(quote.location(), location));
     }
 
+    /** 找出对同一问题的不同修改建议，以及对问题是否成立的异议。 */
     private static Dispute dispute(String id, List<Candidate> group, List<Objection> objections) {
         Candidate first = group.getFirst();
         Map<Agent, String> opinions = new EnumMap<>(Agent.class);

@@ -18,6 +18,7 @@ import review.client.ReviewCli;
 public final class Main {
     private Main() { }
 
+    /** 根据启动参数选择服务、命令行审查或自检模式。 */
     public static void main(String[] args) throws Exception {
         if (args.length > 0 && (args[0].equals("ide") || args[0].equals("review"))) {
             System.exit(ReviewCli.run(args, System.out, System.err));
@@ -42,6 +43,7 @@ public final class Main {
         }
     }
 
+    /** 用示例报告检查序列化和门禁结果，无需连接模型。 */
     private static void selfCheck() {
         ReviewConfig config = ReviewConfig.fromEnvironment(Map.of());
         var request = new ReviewRequest(List.of(new SourceFile("Sample.java", "int count = 0;", null)));

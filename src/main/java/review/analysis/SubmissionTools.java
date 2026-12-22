@@ -15,6 +15,7 @@ import review.api.StaticAnalyzer.FileAnalysis;
 import review.api.TaskControl;
 
 public final class SubmissionTools implements SourceTools {
+    /** 根据工具名称分派查询，只读取本次提交的源码快照和静态分析结果。 */
     @Override
     public Result execute(SourceSnapshot snapshot, Analysis analysis, Call call, TaskControl control) {
         control.check();
@@ -56,6 +57,7 @@ public final class SubmissionTools implements SourceTools {
                 "Read " + (call.endLine() - call.startLine() + 1) + " submitted source lines.");
     }
 
+    /** 按方法名或签名提取源码，遇到多个匹配项时列出各自的位置和签名。 */
     private static Result methodSource(SourceFile file, Analysis analysis, String symbol) {
         FileAnalysis analyzed = fileAnalysis(file, analysis);
         if (analyzed == null) {
@@ -80,6 +82,7 @@ public final class SubmissionTools implements SourceTools {
         return ok(content, "Read " + declarations.size() + " matching method declarations.");
     }
 
+    /** 查找匹配的调用位置，区分已确认的引用和无法确定声明的调用。 */
     private static Result references(SourceSnapshot snapshot, Analysis analysis, Call query, TaskControl control) {
         if (analysis == null || analysis.files().isEmpty()) {
             return unavailable(Status.UNAVAILABLE, "Reference analysis is unavailable.");

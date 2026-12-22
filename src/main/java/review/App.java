@@ -25,6 +25,7 @@ public final class App implements AutoCloseable {
         this.model = model;
     }
 
+    /** 将分析器、源码工具、修复验证器和模型客户端装配到审查引擎中。 */
     public static App start(Map<String, String> environment) throws IOException {
         var config = ReviewConfig.fromEnvironment(environment);
         var analyzer = new JavaAnalyzer();
@@ -40,6 +41,7 @@ public final class App implements AutoCloseable {
         }
     }
 
+    /** 启动审计日志和 HTTP 服务，启动失败时释放已创建的资源。 */
     private static App startServer(ReviewConfig config, String password, Path directory, DeepSeekClient model,
                                    AgentEngine engine, JavaFixValidator validator) throws IOException {
         var audit = new TextAuditLog(directory);
@@ -63,10 +65,9 @@ public final class App implements AutoCloseable {
         return server.port();
     }
 
+    /** 先停止服务和模型调用，再写完队列中剩余的审计日志。 */
     @Override public void close() {
-        // Let pending tasks finish their last audit records before draining the writer.
         try (audit; model; server) {
-            // Reverse resource order stops producers before closing the model and audit writer.
         }
     }
 }

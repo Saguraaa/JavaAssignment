@@ -9,10 +9,12 @@ import java.util.Set;
 
 /** Local model defaults for the service only. A working directory cannot redirect a system API key. */
 final class ModelEnvironment {
+    // 仅允许本地文件补充模型名和密钥，避免覆盖服务地址等配置。
     private static final Set<String> KEYS = Set.of("DEEPSEEK_API_KEY", "REVIEW_MODEL");
 
     private ModelEnvironment() { }
 
+    /** 从 .env 补充缺失的配置，保留进程环境中已有的值。 */
     static Map<String, String> load(Path file, Map<String, String> environment) throws IOException {
         if (Files.notExists(file)) return environment;
         var merged = new HashMap<>(environment);

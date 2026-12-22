@@ -13,6 +13,7 @@ import com.google.gson.Strictness;
 public final class JsonCodec {
     private JsonCodec() { }
 
+    /** 统一时间和枚举的 JSON 格式，拒绝无法识别的来源和文件角色。 */
     public static Gson gson() {
         return new GsonBuilder()
                 .setStrictness(Strictness.STRICT)

@@ -25,9 +25,12 @@ public final class TextAuditLog implements AuditSink, AutoCloseable {
     private final int queueCapacity;
     private final int taskLimit;
     private final int linesPerTask;
+    // 读写线程通过同一把锁和条件变量协调入队、取出和关闭。
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition queueChanged = lock.newCondition();
+    // 待写入文件的日志按入队顺序处理。
     private final ArrayDeque<String> pending = new ArrayDeque<>();
+    // 按任务缓存近期记录，供工作台查询。
     private final LinkedHashMap<UUID, ArrayDeque<String>> recent = new LinkedHashMap<>(16, 0.75f, true);
     private final Thread writer;
 
@@ -51,6 +54,7 @@ public final class TextAuditLog implements AuditSink, AutoCloseable {
         writer.start();
     }
 
+    /** 缓存任务日志，磁盘可用时再将记录交给后台写线程。 */
     @Override
     public void append(Entry entry) {
         String line = AuditLine.format(Objects.requireNonNull(entry));
@@ -105,6 +109,7 @@ public final class TextAuditLog implements AuditSink, AutoCloseable {
         }
     }
 
+    /** 在队列锁外逐条写入日志，写入失败时唤醒等待线程并保留内存记录。 */
     private void writeFile(Path file) {
         try {
             Path parent = file.getParent();
@@ -148,11 +153,11 @@ public final class TextAuditLog implements AuditSink, AutoCloseable {
         }
     }
 
+    /** 停止接收新日志，等待后台线程处理完队列并退出。 */
     @Override
     public void close() {
         lock.lock();
         try {
-            // Once acceptance stops, the writer exits only after taking the queued entries.
             accepting = false;
             queueChanged.signalAll();
         } finally {

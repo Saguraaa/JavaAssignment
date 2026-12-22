@@ -13,6 +13,7 @@ public class Build {
     private static final String GSON = "com/google/code/gson/gson/2.13.2/gson-2.13.2.jar";
     private static final String SHA256 = "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0";
 
+    /** 编译项目，按需运行测试，再将程序、资源和依赖打包成可执行 JAR。 */
     public static void main(String[] args) throws Exception {
         String mode = args.length == 0 ? "test" : args[0];
         if (!List.of("test", "package").contains(mode)) {
@@ -54,6 +55,7 @@ public class Build {
         }
     }
 
+    /** 优先使用本地 Gson，缺失时下载并在编译前核对文件摘要。 */
     private static Path dependency() throws Exception {
         Path cached = Path.of(System.getProperty("user.home"), ".m2", "repository", GSON);
         Path file = Files.isRegularFile(cached) ? cached : OUTPUT.resolve("gson-2.13.2.jar");
@@ -90,6 +92,7 @@ public class Build {
         }
     }
 
+    /** 在独立进程中运行各测试类，隔离本机的模型和审查配置。 */
     private static void runTests(List<Path> files, String cp) throws Exception {
         int count = 0;
         for (Path test : files) {

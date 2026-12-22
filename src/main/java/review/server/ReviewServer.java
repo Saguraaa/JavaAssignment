@@ -46,6 +46,7 @@ public final class ReviewServer implements AutoCloseable {
     private static final Duration EVENT_HEARTBEAT = Duration.ofSeconds(15);
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern EVENT_ID = Pattern.compile("[0-9]{1,19}");
+    // 仅开放工作台使用的静态资源。
     private static final Map<String, Resource> RESOURCES = Map.of(
             "/", new Resource("index.html", "text/html; charset=utf-8"),
             "/index.html", new Resource("index.html", "text/html; charset=utf-8"),
@@ -53,9 +54,16 @@ public final class ReviewServer implements AutoCloseable {
             "/core.js", new Resource("core.js", "text/javascript; charset=utf-8"),
             "/app.js", new Resource("app.js", "text/javascript; charset=utf-8"));
 
+    /** 工作台静态资源对应的包内文件名和 HTTP 响应类型。 */
     private record Resource(String filename, String type) { }
+
+    /** 局域网用户为当前浏览器会话申请授权时提交的访问密码。 */
     private record Credentials(String password) { }
+
+    /** 用快照版本和选中的问题编号指定本次要合并预览的修复。 */
     private record PreviewRequest(String sourceVersion, List<String> findingIds) { }
+
+    /** 受理审查后返回的任务编号、版本和状态，只有命令行客户端会收到访问令牌。 */
     private record Created(UUID taskId, String sourceVersion, TaskStore.Status status, String accessToken) { }
 
     private static final class Session {
@@ -79,6 +87,7 @@ public final class ReviewServer implements AutoCloseable {
     }
 
     private final HttpServer server;
+    // 每个 HTTP 请求由独立的虚拟线程处理，审查任务另行调度。
     private final ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor();
     private final ReviewConfig config;
     private final TaskStore tasks;
@@ -87,6 +96,7 @@ public final class ReviewServer implements AutoCloseable {
     private final byte[] password;
     private final Gson gson = JsonCodec.gson();
     private final SecureRandom random = new SecureRandom();
+    // 浏览器会话保存访问授权和最近使用时间。
     private final Map<String, Session> sessions = new HashMap<>();
     private Instant lastSessionCleanup = Instant.EPOCH;
     private boolean closed;
@@ -113,6 +123,7 @@ public final class ReviewServer implements AutoCloseable {
         return server.getAddress().getPort();
     }
 
+    /** 校验请求来源，将请求交给路由并统一处理错误响应。 */
     private void handle(HttpExchange exchange) {
         try (exchange) {
             try {
@@ -131,6 +142,7 @@ public final class ReviewServer implements AutoCloseable {
         }
     }
 
+    /** 区分工作台资源和服务接口，按路径分发请求。 */
     private void route(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getRawPath();
         String method = exchange.getRequestMethod();
@@ -156,6 +168,7 @@ public final class ReviewServer implements AutoCloseable {
         }
     }
 
+    /** 核对任务归属后，处理查询、取消、进度订阅、日志和修复预览。 */
     private void routeTask(HttpExchange exchange, String path, String method) throws IOException {
         String[] parts = path.substring(PREFIX.length()).split("/", -1);
         if (parts.length < 2 || parts.length > 3 || !parts[0].equals("reviews")) {
@@ -203,6 +216,7 @@ public final class ReviewServer implements AutoCloseable {
         sendJson(exchange, 200, Map.of("status", "ok"));
     }
 
+    /** 提交审查并立即返回任务号，命令行客户端还会收到本次任务的访问令牌。 */
     private void create(HttpExchange exchange) throws IOException {
         Session session = session(exchange, isLoopback(exchange));
         if (session == null || (!isLoopback(exchange) && !session.verified)) {
@@ -215,6 +229,7 @@ public final class ReviewServer implements AutoCloseable {
         sendJson(exchange, 202, new Created(task.id, task.snapshot.version(), task.status(), token));
     }
 
+    /** 用浏览器会话或命令行令牌确认调用方有权访问该任务。 */
     private TaskStore.Task ownedTask(HttpExchange exchange, String value) {
         UUID id;
         try {
@@ -246,6 +261,7 @@ public final class ReviewServer implements AutoCloseable {
         return task;
     }
 
+    /** 通过 SSE 推送审查进度，重连时按事件序号补发遗漏的消息。 */
     private void streamEvents(HttpExchange exchange, TaskStore.Task task) throws IOException {
         String cursor = exchange.getRequestHeaders().getFirst("Last-Event-ID");
         if (cursor != null && !cursor.isEmpty() && !EVENT_ID.matcher(cursor).matches()) {
@@ -285,6 +301,7 @@ public final class ReviewServer implements AutoCloseable {
         }
     }
 
+    /** 核对源码版本和所选问题，合并已验证的修复并复核整批改动。 */
     private void preview(HttpExchange exchange, TaskStore.Task task) throws IOException {
         PreviewRequest input = readJson(exchange, PreviewRequest.class);
         if (input.sourceVersion() == null || input.sourceVersion().isBlank() || input.findingIds() == null
@@ -372,6 +389,7 @@ public final class ReviewServer implements AutoCloseable {
         exchange.getResponseBody().write(bytes);
     }
 
+    /** 按 Cookie 恢复有效会话，仅在调用方允许时创建新会话。 */
     private Session session(HttpExchange exchange, boolean create) {
         synchronized (sessions) {
             Instant now = Instant.now();

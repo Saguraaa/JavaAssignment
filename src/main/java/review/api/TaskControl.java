@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
+/** 任务的截止时间和取消信号，各执行阶段可随时查询最新的取消状态。 */
 public record TaskControl(Instant deadline, BooleanSupplier cancelled) {
     public TaskControl {
         Objects.requireNonNull(deadline, "deadline");
@@ -25,6 +26,7 @@ public record TaskControl(Instant deadline, BooleanSupplier cancelled) {
         return duration.isNegative() ? Duration.ZERO : duration;
     }
 
+    /** 检查取消信号和截止时间，让审查各阶段及时停止。 */
     public void check() {
         if (isCancelled()) {
             throw new CancellationException("Review cancelled");

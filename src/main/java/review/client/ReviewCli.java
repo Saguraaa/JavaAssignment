@@ -16,6 +16,7 @@ import review.api.SourceFile;
 public final class ReviewCli {
     private ReviewCli() { }
 
+    /** 按运行模式输出 IDE 诊断或 JSON 报告，用退出码区分放行、阻断和客户端错误。 */
     public static int run(String[] args, PrintStream out, PrintStream err) {
         boolean ide = args.length == 2 && args[0].equals("ide");
         if (!ide && !(args.length == 3 && args[0].equals("review"))) {
@@ -68,11 +69,13 @@ public final class ReviewCli {
         return 2;
     }
 
+    /** 将当前文件作为审查目标提交，绝对路径仅用于本地定位。 */
     static ReviewRequest currentFile(Path file) throws IOException {
         var target = new SourceFile(file.getFileName().toString(), Files.readString(file), SourceFile.Role.TARGET);
         return new ReviewRequest(List.of(target), ReviewRequest.Origin.IDE, List.of());
     }
 
+    /** 输出可供 IDE 跳转的源码位置和审查意见，并列出未完成的检查及降级原因。 */
     static void printDiagnostics(Path file, ReviewReport report, PrintStream out) {
         for (var finding : report.findings()) {
             out.printf("%s:%d:1: [%s] %s — %s%n", file, finding.primary().startLine(), finding.severity(),

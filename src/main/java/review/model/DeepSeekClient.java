@@ -31,6 +31,7 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
     private final String apiKey;
     private final URI endpoint;
     private final HttpClient httpClient;
+    // 限制各审查任务同时发往模型服务的请求总数。
     private final Semaphore requestSlots;
 
     public DeepSeekClient(ReviewConfig.Model config, String apiKey) {
@@ -46,6 +47,7 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
         this.requestSlots = new Semaphore(config.parallelRequests(), true);
     }
 
+    /** 校验模型配置，取得请求名额后发送对话并返回模型回复。 */
     @Override
     public Response complete(Request request, TaskControl control) throws ModelFailure {
         reviewRemaining(control);
@@ -82,6 +84,7 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
         }
     }
 
+    /** 发送模型请求，区分服务错误与正常回复，并解析可用结果。 */
     private Response exchange(String payload, TaskControl control) throws ModelFailure, InterruptedException {
         long started = System.nanoTime();
         HttpRequest request = HttpRequest.newBuilder(endpoint)
@@ -95,7 +98,6 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
         CompletableFuture<HttpResponse<String>> pending = httpClient.sendAsync(request, info ->
                 successful(info.statusCode()) ? HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8)
                         : HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofInputStream(), stream -> {
-                            // Classify errors from headers even when the provider stalls mid-body.
                             try { stream.close(); } catch (java.io.IOException ignored) { }
                             return "";
                         }));
@@ -115,6 +117,7 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
         }
     }
 
+    /** 等待模型响应，同时检查任务是否取消、请求或审查是否超时。 */
     private HttpResponse<String> awaitResponse(CompletableFuture<HttpResponse<String>> pending,
                                               long started, TaskControl control)
             throws ModelFailure, InterruptedException {
@@ -172,6 +175,7 @@ public final class DeepSeekClient implements ModelClient, AutoCloseable {
         httpClient.shutdownNow();
     }
 
+    /** 根据 HTTP 响应判断失败原因，并向调用方提供重试条件。 */
     private static ModelFailure statusFailure(HttpResponse<?> response) {
         int status = response.statusCode();
         Duration retryAfter = response.headers().firstValue("Retry-After")

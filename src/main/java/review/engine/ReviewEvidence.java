@@ -27,22 +27,27 @@ import review.api.StaticAnalyzer.Analysis;
 import review.api.StaticAnalyzer.Resolution;
 
 final class ReviewEvidence {
+    /** 专家引用的源码原文、所在位置及其与审查意见的关系。 */
     record Quote(SourceLocation location, String quote, String relationship) {
         RelatedLocation asRelated() {
             return new RelatedLocation(location, relationship);
         }
     }
 
+    /** 通过证据核验的候选问题，仍需与其他专家的意见合并。 */
     record Candidate(Agent agent, Severity severity, String title, String explanation, SourceLocation primary,
                      List<Quote> evidence, String issueKey, String recommendation, Replacement replacement,
                      Impact impact) { }
 
+    /** 证据不足的疑点，区分已知事实、缺失的依据和建议的核实方式。 */
     record Concern(Agent agent, SourceLocation location, String knownFacts,
                    String missingEvidence, String suggestedEvidence) { }
 
+    /** 专家对问题是否成立提出的异议，通过问题标识和源码位置关联原意见。 */
     record Objection(Agent agent, SourceLocation primary, String issueKey, String recommendation,
                      List<Quote> evidence) { }
 
+    /** 单个专家在本批次的有效意见，以及核验时剔除的条目、引用和修复数。 */
     record Output(List<Candidate> findings, List<Concern> concerns, List<Objection> objections,
                   int rejectedItems, int rejectedQuotes, int rejectedFixes) {
         static Output empty() {
@@ -71,7 +76,9 @@ final class ReviewEvidence {
     }
 
     static final class Visibility {
+        /** 模型已看到的源码片段，核对引用时同时检查行号范围和实际内容。 */
         private record VisibleSource(SourceLocation range, String content) { }
+        // 模型可引用的完整文件和通过工具补读的源码片段。
         private final Set<String> fullPaths;
         private final Map<String, List<VisibleSource>> toolSources = new LinkedHashMap<>();
 
@@ -99,6 +106,7 @@ final class ReviewEvidence {
 
     private static final Pattern HUNK = Pattern.compile("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@.*$");
     private final SourceSnapshot snapshot;
+    // 按文件保存源码行和本次提交的变更位置，用于核对模型引用。
     private final Map<String, List<String>> lines = new LinkedHashMap<>();
     private final Map<String, Set<Integer>> changes = new LinkedHashMap<>();
     private final Analysis analysis;
@@ -112,6 +120,7 @@ final class ReviewEvidence {
         request.changes().forEach(change -> changes.put(change.path(), changedLines(change.path(), change.unifiedDiff())));
     }
 
+    /** 逐项核验专家回复，将有效内容分为问题、待核实事项和异议。 */
     Output parseExpert(String json, Agent agent, List<String> targets, Visibility visibility) {
         JsonObject root = object(json);
         JsonArray findings = array(root, "findings", true);
@@ -178,6 +187,7 @@ final class ReviewEvidence {
         return rejected;
     }
 
+    /** 确认问题位于本批目标文件中，且有可核实的源码引用支持该位置。 */
     private List<Quote> primaryQuotes(JsonObject item, SourceLocation primary, List<String> targets,
                                       Visibility visibility, Rejections rejected) {
         List<Quote> quotes = readQuotes(item, visibility, rejected);
@@ -204,6 +214,7 @@ final class ReviewEvidence {
         return result.stream().distinct().toList();
     }
 
+    /** 对 PR 中的问题，核对变更行与问题位置是否重合或存在已确认的调用关系。 */
     private boolean provenImpact(JsonObject item, SourceLocation primary, Visibility visibility) {
         if (!item.has("change") || item.get("change").isJsonNull()) {
             return false;
@@ -223,6 +234,7 @@ final class ReviewEvidence {
                         || (overlaps(call.location(), change) && overlaps(call.declaration(), primary)));
     }
 
+    /** 对照源码快照解析差异，找出新增行及可定位删除操作的相邻行。 */
     private Set<Integer> changedLines(String path, String diff) {
         Set<Integer> result = new HashSet<>();
         Set<Integer> pending = new HashSet<>();

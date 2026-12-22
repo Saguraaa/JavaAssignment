@@ -16,8 +16,10 @@ public final class ReviewClient implements AutoCloseable {
     private final Gson gson = JsonCodec.gson();
     private final HttpClient http;
     private final URI reviews;
+    // 提交任务和等待报告共用的总时限。
     private final Duration timeout;
 
+    /** 限定客户端仅连接本机回环地址，避免源码和任务令牌发往其他主机。 */
     public ReviewClient(URI base, Duration timeout) {
         if (!"http".equalsIgnoreCase(base.getScheme()) || base.getUserInfo() != null
                 || !java.util.Set.of("127.0.0.1", "localhost", "[::1]").contains(base.getHost())) {
@@ -39,8 +41,10 @@ public final class ReviewClient implements AutoCloseable {
         return review(request, progress -> {});
     }
 
+    /** 客户端向控制台报告的任务状态和自提交起经过的秒数。 */
     record Progress(UUID taskId, String status, long seconds) {}
 
+    /** 提交任务并轮询进度，核对任务号和源码快照后返回报告。 */
     ReviewReport review(ReviewRequest request, Consumer<Progress> progress) throws IOException, InterruptedException {
         Instant start = Instant.now();
         Instant deadline = start.plus(timeout);

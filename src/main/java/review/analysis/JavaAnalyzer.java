@@ -37,6 +37,7 @@ import review.api.TaskControl;
 
 public final class JavaAnalyzer implements StaticAnalyzer {
     private static final int DIAGNOSTIC_LIMIT = 1_000;
+    // 按 Java 21 分析提交的源码，禁用注解处理和隐式编译。
     private static final List<String> OPTIONS = List.of("--release", "21", "-proc:none", "-implicit:none",
             "-Xmaxerrs", Integer.toString(DIAGNOSTIC_LIMIT), "-Xmaxwarns", Integer.toString(DIAGNOSTIC_LIMIT));
     private static final Set<String> SNIPPET_CONTEXT_ERRORS = Set.of(
@@ -44,6 +45,7 @@ public final class JavaAnalyzer implements StaticAnalyzer {
             "compiler.err.undef.label", "compiler.err.ret.outside.meth",
             "compiler.err.call.must.be.first.stmt.in.ctor", "compiler.err.unreported.exception.need.to.catch.or.throw");
 
+    /** 在内存中用 javac 分析整份源码快照，汇总各文件的结构、诊断和分析局限。 */
     @Override
     public Analysis analyze(SourceSnapshot snapshot, TaskControl control) {
         control.check();
@@ -75,6 +77,7 @@ public final class JavaAnalyzer implements StaticAnalyzer {
         return new Analysis(files, List.copyOf(limitations), completed);
     }
 
+    /** 区分完整文件、独立方法和语句片段，为不完整的输入补上分析所需的类或方法。 */
     private static Map<URI, Input> classify(JavaCompiler compiler, StandardJavaFileManager manager,
                                             List<Input> rawSources, String version, TaskControl control) throws IOException {
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
@@ -133,6 +136,7 @@ public final class JavaAnalyzer implements StaticAnalyzer {
                 .anyMatch(type -> positions.getEndPosition(unit, type) >= 0);
     }
 
+    /** 统一解析各文件并检查类型，类型检查中断时仍保留可用的语法信息。 */
     private static boolean analyzeSources(JavaCompiler compiler, StandardJavaFileManager manager,
                                           Map<URI, Input> input, TaskControl control,
                                           Map<String, FileAnalysis> files, Set<String> limitations) throws IOException {
@@ -203,6 +207,7 @@ public final class JavaAnalyzer implements StaticAnalyzer {
         return completed;
     }
 
+    /** 将编译器诊断映射到原始源码，标记可能由缺少依赖或上下文引起的问题。 */
     private static Diagnostic mapDiagnostic(Input source,
             javax.tools.Diagnostic<? extends JavaFileObject> diagnostic, boolean parsing, Set<String> limitations) {
         long position = diagnostic.getPosition();
@@ -265,6 +270,7 @@ public final class JavaAnalyzer implements StaticAnalyzer {
         final SourceFile file;
         final SourceKind kind;
         final String wrapper;
+        // 用户源码在补全后的文本中的起始偏移量。
         final int offset;
         private final String text;
         private final SourceLines lines;

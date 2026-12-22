@@ -45,11 +45,13 @@ final class ModelSession {
     private static final int MAX_TOOLS_PER_ROUND = 5;
     private static final int MAX_TOOL_RESULT_CHARS = 12_000;
 
+    /** 调用方提供解析规则，决定本次对话最终返回的类型 T。 */
     @FunctionalInterface
     interface Parser<T> {
         T parse(String text);
     }
 
+    /** 申请模型调用时，给后续必做检查预留次数，并通知当前检查已发起调用。 */
     record Allowance(IntSupplier reserved, Runnable firstCall) {
         static Allowance reserving(int calls) {
             return new Allowance(() -> calls, () -> { });
@@ -65,6 +67,7 @@ final class ModelSession {
         }
     }
 
+    /** 一轮模型回复及其解析结果。模型要求调用工具时，暂不生成类型 T 的结果。 */
     private record Step<T>(Response response, T parsed) { }
 
     private final ModelClient model;
@@ -74,7 +77,9 @@ final class ModelSession {
     private final TaskControl control;
     private final EngineEvents events;
     private final ReviewConfig config;
+    // 同一任务的路由、专家审查和仲裁共用模型调用额度。
     private int calls;
+    // 鉴权或配置错误会阻止本任务继续发起模型调用。
     private volatile Problem global;
 
     ModelSession(ModelClient model, SourceTools tools, SourceSnapshot snapshot, Analysis analysis,
@@ -92,6 +97,7 @@ final class ModelSession {
         return global;
     }
 
+    /** 维护当前角色的对话，按需向模型返回工具结果，直到得到结构化回复。 */
     <T> T run(Node parent, Purpose purpose, List<Message> initial, Visibility visibility,
               Allowance allowance, Parser<T> parser) {
         List<Message> conversation = new ArrayList<>(initial);
@@ -120,6 +126,7 @@ final class ModelSession {
         }
     }
 
+    /** 调用模型并校验回复，遇到可恢复的请求或解析错误时按配置重试。 */
     private <T> Step<T> call(Node parent, Purpose purpose, List<Message> messages, List<ToolSpec> specs,
                              List<ToolSpec> nextSpecs, Set<String> usedIds, Allowance allowance, Parser<T> parser) {
         if (ReviewPrompts.estimate(messages, specs) > inputBudget()) {
@@ -216,6 +223,7 @@ final class ModelSession {
         }
     }
 
+    /** 在提交范围内执行只读查询，记录模型实际读到的源码供后续核验。 */
     private String tool(Node parent, ToolCall request, Visibility visibility, long tokenLimit) {
         ready();
         Call call;
@@ -309,6 +317,7 @@ final class ModelSession {
         return ReviewPrompts.estimate(List.of(new Message(Role.TOOL, content, List.of(), request.id())), List.of());
     }
 
+    /** 为本次调用分配额度，确保必做检查的预留次数不被占用。 */
     private synchronized void claim(Allowance allowance) {
         ready();
         if (config.limits().maxModelCalls() - calls <= allowance.reserved().getAsInt()) {

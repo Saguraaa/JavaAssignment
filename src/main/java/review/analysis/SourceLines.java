@@ -8,6 +8,7 @@ import review.api.SourceLocation;
 
 final class SourceLines {
     private final SourceFile file;
+    // 每行首字符的偏移量，用于在字符位置和行号之间转换。
     private final int[] starts;
 
     SourceLines(SourceFile file) {

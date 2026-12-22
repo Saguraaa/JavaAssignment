@@ -23,6 +23,7 @@ import review.api.ReviewReport.ReasonCode;
 import review.api.ReviewReport.Severity;
 import review.api.ReviewReport.Unverified;
 
+/** 门禁规则，规定已确认问题的警告与阻断阈值，以及可选检查未完成时是否阻断。 */
 public record GatePolicy(Severity blockAt, Severity warnAt, boolean blockOptionalFailures) {
     public GatePolicy {
         Objects.requireNonNull(blockAt, "blockAt");
@@ -36,6 +37,7 @@ public record GatePolicy(Severity blockAt, Severity warnAt, boolean blockOptiona
         return new GatePolicy(Severity.CRITICAL, Severity.LOW, false);
     }
 
+    /** 结合检查完成情况和已确认问题，分别判定执行状态、代码质量和是否放行。 */
     public ReviewReport report(UUID taskId, ReviewRequest request, List<Check> checks,
                                List<Finding> findings, List<Unverified> unverified,
                                List<Degradation> degradations, List<Conflict> conflicts, boolean cancelled) {
@@ -100,6 +102,7 @@ public record GatePolicy(Severity blockAt, Severity warnAt, boolean blockOptiona
         return report;
     }
 
+    /** 为遗漏的批次或目标文件补记未执行的缺陷检查，避免漏检时误放行。 */
     private static List<Check> requireBugCoverage(SourceSnapshot snapshot, List<Check> checks, boolean cancelled) {
         var covered = new HashSet<String>();
         var batchTargets = new LinkedHashMap<String, List<String>>();

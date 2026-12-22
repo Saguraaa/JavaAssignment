@@ -37,17 +37,25 @@ final class TaskStore implements AutoCloseable {
     private static final Pattern CONFLICTS = Pattern.compile("Conflicts: ([0-9]{1,9})");
     private static final Pattern DECISIONS = Pattern.compile("Decisions: ([0-9]{1,9}), adopted recommendations: ([0-9]{1,9})");
 
+    /** 审查任务从入队到结束的执行状态。 */
     enum Status {
-        QUEUED, RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED;
+        QUEUED,    // 正在排队等待审查
+        RUNNING,   // 正在执行审查
+        COMPLETED, // 已完成计划中的检查
+        PARTIAL,   // 仅部分检查完成
+        FAILED,    // 审查执行失败
+        CANCELLED; // 审查已取消
 
         boolean terminal() {
             return this != QUEUED && this != RUNNING;
         }
     }
 
+    /** 查询任务时返回的状态和源码快照，排队时附带队列位置和等待时长。 */
     record View(UUID taskId, String sourceVersion, Status status, Integer queuePosition, Long waitedMs,
                 SourceSnapshot snapshot, ReviewReport report, String error) { }
 
+    /** 指定序号之后的事件及任务结束标记，供事件流判断是否继续等待。 */
     record Replay(List<ExecutionEvent> events, boolean terminal) { }
 
     static final class CapacityExceeded extends RuntimeException { }
@@ -55,13 +63,18 @@ final class TaskStore implements AutoCloseable {
     static final class Task {
         final UUID id = UUID.randomUUID();
         final String session;
+        // 命令行任务保存令牌摘要，网页任务按会话校验归属。
         final String tokenHash;
         final ReviewRequest request;
+        // 提交时的源码快照供报告核对和修复预览共用。
         final SourceSnapshot snapshot;
         final long queuedAt = System.nanoTime();
 
+        // 工作线程和各审查阶段共享的取消信号。
         volatile boolean cancelled;
+        // 按接收顺序保留进度事件，供客户端重连后回放。
         private final List<ExecutionEvent> events = new ArrayList<>();
+        // 记录尚未结束的节点，供审计日志计算各阶段耗时。
         private final Map<String, Instant> startedNodes = new HashMap<>();
         private Status status = Status.QUEUED;
         private Instant finished;
@@ -97,6 +110,7 @@ final class TaskStore implements AutoCloseable {
             return report;
         }
 
+        /** 回放指定序号之后的事件，必要时限时等待新进度。 */
         synchronized Replay replay(long after, Duration wait) throws InterruptedException {
             long deadline = System.nanoTime() + wait.toNanos();
             long remaining;
@@ -115,14 +129,18 @@ final class TaskStore implements AutoCloseable {
     private final ReviewConfig config;
     private final ReviewEngine engine;
     private final AuditSink audit;
+    // 后台线程执行已获得审查名额的任务。
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService reaper = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("review-task-reaper").factory());
+    // 按任务号索引排队中、运行中和结束后尚未过期的任务。
     private final Map<UUID, Task> tasks = new HashMap<>();
+    // 各会话按提交顺序排队，会话之间轮流获得审查名额。
     private final LinkedHashMap<String, ArrayDeque<Task>> waiting = new LinkedHashMap<>();
     private final Object closeLock = new Object();
     private int active;
     private int queued;
+    // 上次获得名额的会话，供下一轮调度和排队位置估算使用。
     private String lastServed;
     private boolean closed;
 
@@ -135,6 +153,7 @@ final class TaskStore implements AutoCloseable {
         reaper.scheduleWithFixedDelay(this::removeExpired, period, period, TimeUnit.MILLISECONDS);
     }
 
+    /** 检查全局和会话队列容量，登记新任务并尝试调度。 */
     synchronized Task submit(String session, String tokenHash, ReviewRequest request) {
         if (closed) {
             throw new IllegalStateException("Review server is closed");
@@ -170,6 +189,7 @@ final class TaskStore implements AutoCloseable {
         return task.view(position);
     }
 
+    /** 移除排队中的任务，或通知正在执行的任务停止审查。 */
     synchronized void cancel(Task task) {
         synchronized (task) {
             if (task.status.terminal()) {
@@ -190,6 +210,7 @@ final class TaskStore implements AutoCloseable {
         }
     }
 
+    /** 在并发上限内轮流选取各会话的队首任务，交给后台执行。 */
     private void dispatch() {
         while (!closed && active < config.network().activeReviews() && queued > 0) {
             rotatePast(waiting, lastServed);
@@ -212,6 +233,7 @@ final class TaskStore implements AutoCloseable {
         }
     }
 
+    /** 按当前调度顺序估算排队位置，不改变实际队列。 */
     private int queuePosition(Task task) {
         var queues = new LinkedHashMap<String, ArrayDeque<Task>>();
         waiting.forEach((session, tasks) -> queues.put(session, new ArrayDeque<>(tasks)));
@@ -238,6 +260,7 @@ final class TaskStore implements AutoCloseable {
         }
     }
 
+    /** 调用审查引擎并核对报告，任务结束后释放名额并继续调度。 */
     private void run(Task task) {
         synchronized (task) {
             task.worker = Thread.currentThread();
@@ -298,6 +321,7 @@ final class TaskStore implements AutoCloseable {
                 degradations, List.of(), cancelled);
     }
 
+    /** 保存审查报告和最终状态，向订阅者发出任务结束事件。 */
     private void finish(Task task, ReviewReport report, String error, FailureKind failure) {
         boolean wasQueued = task.status == Status.QUEUED;
         task.report = report;
@@ -328,6 +352,7 @@ final class TaskStore implements AutoCloseable {
         }
     }
 
+    /** 为任务事件编号并记录审计摘要，唤醒等待进度的订阅者。 */
     private void append(Task task, ExecutionEvent event) {
         synchronized (task) {
             task.events.add(event.withSequence(task.events.size() + 1L));
@@ -351,6 +376,7 @@ final class TaskStore implements AutoCloseable {
         }
     }
 
+    /** 仅提取允许记录的事件信息，避免源码和模型原文进入日志。 */
     private static String auditSummary(Task task, ExecutionEvent event) {
         var summary = new StringBuilder(event.state().name());
         if (event.agent() != null) {
@@ -417,6 +443,7 @@ final class TaskStore implements AutoCloseable {
         tasks.values().removeIf(task -> task.expired(now, config.network().retainedFor()));
     }
 
+    /** 停止接收任务，取消未完成的审查并等待工作线程退出。 */
     @Override
     public void close() {
         synchronized (closeLock) {

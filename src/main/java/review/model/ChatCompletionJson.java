@@ -27,6 +27,7 @@ final class ChatCompletionJson {
 
     private ChatCompletionJson() { }
 
+    /** 将对话和可用工具转换为模型接口的请求体，按服务类型设置回复格式。 */
     static String encode(Request request, String model, boolean deepSeek) throws ModelFailure {
         JsonObject body = new JsonObject();
         body.addProperty("model", model);
@@ -99,6 +100,7 @@ final class ChatCompletionJson {
         return tool;
     }
 
+    /** 检查模型的结束状态，提取回复正文、工具调用和用量信息。 */
     static Response decode(String body) throws ModelFailure {
         try {
             JsonObject root = object(GSON.fromJson(body, JsonElement.class));

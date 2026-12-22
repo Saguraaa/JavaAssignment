@@ -1,41 +1,58 @@
 # 在线 Java 代码审查助手
 
-使用 JDK 21 的 HTTP 服务和编译器，配合 DeepSeek 兼容接口审查 Java 片段、方法或多个文件。审查任务保存在内存，默认仅监听本机。服务不会运行提交的 Java 程序。
+## 1. 如何运行
 
-## 从源码运行
+安装 **JDK 21**。在项目根目录编辑 `.env`，首次使用可从 [.env.example](.env.example) 复制。
 
-在项目根目录使用完整 JDK 21。Windows 若有多个 Java 版本，先用 `java -version` 和 `javac -version` 核对。构建不要求 Maven，优先读取本地 Maven 缓存，其次使用 `build/gson-2.13.2.jar`，缺少时从 Maven Central 下载并校验 SHA-256。首次离线构建需要预先准备该依赖。版本、校验值和构建逻辑见 [Build.java](Build.java)。
+```dotenv
+DEEPSEEK_API_KEY=你的密钥
+REVIEW_MODEL=你的模型ID
+```
 
-推荐直接编辑项目根目录的 `.env`。若文件不存在，复制 [.env.example](.env.example) 为 `.env`。在 `DEEPSEEK_API_KEY=` 和 `REVIEW_MODEL=` 后分别填写密钥与模型 ID，用 UTF-8 保存。从项目根目录启动服务，IDEA 运行配置的工作目录也设为项目根目录。
-
-服务只从启动时的工作目录读取 `.env`，只识别上述两项，同名环境变量优先。其余选项（包括 `REVIEW_MODEL_URL`）仍通过系统环境变量设置。修改后重启服务即可。请勿把密钥填写到模板或分享 `.env`。
+在项目根目录打包并启动服务。
 
 ```powershell
-java Build.java test
-java -jar build/java-review.jar --self-check
+java Build.java package
 java -jar build/java-review.jar serve
 ```
 
-示例使用 PowerShell 7。只打包可执行 `java Build.java package`。独立分发的 JAR 已包含 Gson 和 Web 资源，运行时使用 JDK 21。打开 [本机工作台](http://127.0.0.1:8080/)，结束服务用 Ctrl+C。未设置模型或密钥时仍可启动，提交将明确失败，门禁阻断。服务启动后修改环境变量需重启。
+打开[本地工作台](http://127.0.0.1:8080/)，点击 **载入示例 → 开始审查**。按 `Ctrl+C` 停止服务。修改 `.env` 后重启服务，切勿提交密钥。
 
-1. 载入示例，或导入 [测试文件](examples/cases/)。将辅助类设为参考文件，至少保留一个审查目标。审查时会将目标、上下文、工具结果以及 PR 差异发给配置的模型服务，请只提交允许发送的内容。
-2. 开始审查后切到执行过程，展开工具节点核对行号、耗时和 Token。刷新原标签页可用会话恢复已提交快照，未提交的编辑不会持久化。任务终止后默认保留 30 分钟。
-3. 点击报告位置，在左侧核对原文。勾选通过静态验证的修复，预览合并 Diff，确认后应用到浏览器编辑区。可整批撤销。继续手动编辑会关闭撤销入口。编辑区不写回磁盘，采用修复后需自行保存文本。
-4. 日志页只展示当前任务的近期记录。服务每次启动创建独立的 `logs/audit-*.txt`，以 taskId 查找完整审计。审计写盘失败时会发出警告，仍保留有界的内存记录。生产使用前应确定日志清理周期。
+## 2. 如何在 IDEA 里使用 Java Review
 
-[配置表与契约](docs/contracts.md) · [HTTP 接口](docs/http.md) · [IDEA 和 GitHub 接入](docs/clients.md) · [验收记录](docs/verification.md) · [设计决策](docs/Assignment-Decisions.md)
+按第 1 节启动服务并保持运行。Java Review 通过 IDEA 的[外部工具](https://www.jetbrains.com/help/idea/configuring-third-party-tools.html)接入，无需在 **Plugins** 中安装。
 
-默认并发上限为 8 个审查、32 个等待任务和 8 个模型请求。可用 `REVIEW_HOST=0.0.0.0` 配合 `REVIEW_PASSWORD` 开启局域网访问。非回环请求需要先验证共享密码。服务自身使用 HTTP，只在可信网络内使用。工具仅访问本次提交，静态分析禁用注解处理。缺少依赖时编译器无法建立完整类型信息，取证及静态验证均可能受限。
+**首次配置**时按 `Ctrl+Alt+S`，进入 **Tools → External Tools**，点击 **+**。下表以 Windows 为例，请替换本机的 Java 和 JAR 路径，保留 `$FilePath$` 和 `$ProjectFileDir$`。
 
-## 回归与交付
+| 字段 | 值 |
+| --- | --- |
+| Name | `Java Review` |
+| Program | `C:\Program Files\Java\jdk-21.0.12\bin\java.exe` |
+| Arguments | `-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "E:\impfile\imp\JAVA\Assignment\build\java-review.jar" ide "$FilePath$"` |
+| Working directory | `$ProjectFileDir$` |
+| Output filters | `$FILE_PATH$:$LINE$:$COLUMN$.*` |
 
-```powershell
-java Build.java test
-node --test src/test/web/*.test.cjs
-python -B src/test/ci/test_review_pr.py -v
-node src/test/browser/workbench.cjs
-```
+在 **Advanced Options** 勾选 **Open console for tool output**，点击 **OK → Apply**。
 
-Java 测试使用回环 HTTP 替身并清除外部模型配置。测试会故意触发一次审计写盘失败。Node 测试使用 Node 24，Python 测试使用 Python 3 和 Git。最后一项是可选浏览器回归，要求能从 Node 解析 Playwright 且已安装 Chrome，亦可用 `BROWSER_CHANNEL=msedge`。浏览器截图在 `build/browser`。工作台替身只编入测试目录，不进入 JAR。
+**审查当前文件**时，打开并保存 `.java` 文件，选择 **Tools → External Tools → Java Review**，或按 `Ctrl+Shift+A` 搜索并运行 `Java Review`。在控制台查看结果，点击问题行号跳转到源码。
 
-从已提交版本制作源码包使用 `git archive --format=zip -o build/Assignment-source.zip HEAD`。解压到空目录，重新运行构建及自检。课程源码包、Word 报告和可执行 JAR 分开保存。请勿将密钥、日志、第三方 JAR、IDE 缓存或构建目录加入源码包。
+## 3. 如何在自己的仓库接入
+
+1. 将 `build/java-review.jar` 上传到固定版本的 GitHub Release。以下步骤使用公开的 HTTPS 下载直链。私有 Release 需按[私有仓库示例](docs/clients.md#github-pr)调整下载步骤。
+2. 在目标仓库的 **Settings → Secrets and variables → Actions** 中配置密钥和变量。
+
+   | 类型 | 名称 | 值 |
+   | --- | --- | --- |
+   | Secret | `DEEPSEEK_API_KEY` | 模型 API 密钥 |
+   | Variable | `REVIEW_MODEL` | 模型 ID |
+   | Variable | `REVIEW_JAR_URL` | JAR 下载直链 |
+   | Variable | `REVIEW_JAR_SHA256` | 在 PowerShell 运行下方命令得到的小写校验值 |
+
+   ```powershell
+   (Get-FileHash build/java-review.jar -Algorithm SHA256).Hash.ToLowerInvariant()
+   ```
+
+3. 将[工作流模板](examples/github/java-review.yml)复制到目标仓库的 `.github/workflows/java-review.yml`，提交到默认分支。保留模板中的内容读取、PR 评论和提交状态写入权限。
+4. 创建一个新增或修改 Java 文件的 PR，在 PR 评论和 **Actions → Java review → Summary** 查看结果。若要阻止未通过审查的 PR 合并，将 `java-review` 设为必需状态检查。
+
+审查会将源码和变更内容发送给模型。请限制可触发审查的人员，勿在持有密钥的工作流中执行 PR 代码。
